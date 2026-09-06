@@ -1,0 +1,644 @@
+import React, { useState, useEffect } from "react";
+import {
+  CheckCircle2,
+  Circle,
+  Play,
+  RotateCcw,
+  Plus,
+  Minus,
+  Sparkles,
+  Printer,
+  Copy,
+  Check,
+  HelpCircle,
+  ArrowLeft,
+  Share2,
+  Trophy,
+  Scissors,
+  Bookmark,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import { CrochetPattern, ActiveProject, RowCounterState, TerminologyType } from "../types";
+
+interface Props {
+  pattern: CrochetPattern;
+  activeProject?: ActiveProject;
+  terminology: TerminologyType;
+  onBack: () => void;
+  onUpdateProject?: (project: ActiveProject) => void;
+  onAskDoctorForStep?: (stepText: string, patternTitle: string) => void;
+}
+
+export const InteractivePatternTracker: React.FC<Props> = ({
+  pattern,
+  activeProject,
+  terminology,
+  onBack,
+  onUpdateProject,
+  onAskDoctorForStep,
+}) => {
+  // Sound effect state
+  const [soundEnabled, setSoundEnabled] = useState(true);
+
+  // Completed steps tracking (format: `secIndex-stepIndex`)
+  const [completedSteps, setCompletedSteps] = useState<string[]>(() => {
+    return activeProject?.completedStepIds || [];
+  });
+
+  // Multi row counters
+  const [counters, setCounters] = useState<RowCounterState[]>(() => {
+    if (activeProject?.counters && activeProject.counters.length > 0) {
+      return activeProject.counters;
+    }
+    return [
+      { id: "main-counter", name: "Main Row / Round", current: 0, target: undefined },
+      { id: "repeat-counter", name: "Section Repeats", current: 0, target: undefined },
+    ];
+  });
+
+  // Project notes
+  const [notes, setNotes] = useState(activeProject?.notes || "");
+  const [checkedMaterials, setCheckedMaterials] = useState<number[]>([]);
+  const [copied, setCopied] = useState(false);
+  const [showCelebration, setShowCelebration] = useState(false);
+
+  // Play audio chime
+  const playClickSound = () => {
+    if (!soundEnabled) return;
+    try {
+      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(587.33, audioCtx.currentTime); // D5 note
+      osc.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.08); // A5 note
+      gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.12);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.13);
+    } catch {
+      // Audio context may be restricted in some browser configs
+    }
+  };
+
+  const playCompleteSound = () => {
+    if (!soundEnabled) return;
+    try {
+      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const notesToPlay = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6 arpeggio
+      notesToPlay.forEach((freq, i) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "triangle";
+        osc.frequency.value = freq;
+        const start = audioCtx.currentTime + i * 0.09;
+        gain.gain.setValueAtTime(0.15, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.25);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(start);
+        osc.stop(start + 0.26);
+      });
+    } catch {
+      // Ignore
+    }
+  };
+
+  // Calculate overall steps count
+  const allStepIds: string[] = [];
+  pattern.sections.forEach((sec, secIdx) => {
+    sec.steps.forEach((_, stepIdx) => {
+      allStepIds.push(`${secIdx}-${stepIdx}`);
+    });
+  });
+
+  const totalStepsCount = allStepIds.length;
+  const completedStepsCount = completedSteps.length;
+  const progressPercent = totalStepsCount > 0 ? Math.round((completedStepsCount / totalStepsCount) * 100) : 0;
+
+  // Toggle step completion
+  const toggleStep = (stepId: string) => {
+    playClickSound();
+    setCompletedSteps((prev) => {
+      const next = prev.includes(stepId) ? prev.filter((id) => id !== stepId) : [...prev, stepId];
+      if (next.length === totalStepsCount && totalStepsCount > 0 && !prev.includes(stepId)) {
+        setShowCelebration(true);
+        playCompleteSound();
+      }
+      return next;
+    });
+  };
+
+  // Counter operations
+  const updateCounter = (id: string, delta: number) => {
+    playClickSound();
+    setCounters((prev) =>
+      prev.map((c) => {
+        if (c.id === id) {
+          const nextVal = Math.max(0, c.current + delta);
+          return { ...c, current: nextVal };
+        }
+        return c;
+      })
+    );
+  };
+
+  const resetCounter = (id: string) => {
+    setCounters((prev) => prev.map((c) => (c.id === id ? { ...c, current: 0 } : c)));
+  };
+
+  const addNewCounter = () => {
+    const newId = `counter-${Date.now()}`;
+    setCounters((prev) => [...prev, { id: newId, name: `Custom Counter ${prev.length + 1}`, current: 0 }]);
+  };
+
+  const removeCounter = (id: string) => {
+    setCounters((prev) => prev.filter((c) => c.id !== id));
+  };
+
+  // Sync to parent/project manager
+  useEffect(() => {
+    if (onUpdateProject) {
+      const updatedProj: ActiveProject = {
+        id: activeProject?.id || `proj-${pattern.id || Date.now()}`,
+        title: pattern.title,
+        category: pattern.category,
+        patternId: pattern.id,
+        patternData: pattern,
+        currentSectionIndex: 0,
+        currentStepIndex: 0,
+        completedStepIds: completedSteps,
+        counters,
+        notes,
+        startedAt: activeProject?.startedAt || new Date().toISOString(),
+        lastWorkedOn: new Date().toISOString(),
+        status: completedSteps.length === totalStepsCount && totalStepsCount > 0 ? "Completed" : "In Progress",
+        hookUsed: pattern.hook,
+      };
+      onUpdateProject(updatedProj);
+    }
+  }, [completedSteps, counters, notes]);
+
+  const handleCopyPattern = () => {
+    const textContent = `${pattern.title}
+Difficulty: ${pattern.difficulty} | Time: ${pattern.estimatedTime}
+Hook: ${pattern.hook}
+Materials: ${pattern.materials.join(", ")}
+
+${pattern.sections
+  .map(
+    (sec) =>
+      `## ${sec.sectionName}\n` +
+      sec.steps.map((st) => `- ${st.stepNumber}: ${st.instruction} ${st.stitchCount ? `(${st.stitchCount})` : ""}`).join("\n")
+  )
+  .join("\n\n")}`;
+
+    navigator.clipboard.writeText(textContent);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="space-y-6 max-w-5xl mx-auto pb-16">
+      {/* Top action bar */}
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <button
+          onClick={onBack}
+          className="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-slate-200 text-slate-700 hover:text-slate-900 rounded-xl text-sm font-semibold hover:bg-slate-50 transition-colors shadow-2xs"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to Patterns
+        </button>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setSoundEnabled(!soundEnabled)}
+            className={`p-2 rounded-xl border text-xs font-semibold transition-colors ${
+              soundEnabled
+                ? "bg-amber-50 text-amber-900 border-amber-300"
+                : "bg-white text-slate-500 border-slate-200"
+            }`}
+            title={soundEnabled ? "Mute row click sounds" : "Enable row click sounds"}
+          >
+            {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+          </button>
+
+          <button
+            onClick={handleCopyPattern}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 text-slate-700 hover:text-slate-900 rounded-xl text-xs font-semibold hover:bg-slate-50 transition-colors"
+          >
+            {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+            <span>{copied ? "Copied!" : "Copy Pattern"}</span>
+          </button>
+
+          <button
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 text-slate-700 hover:text-slate-900 rounded-xl text-xs font-semibold hover:bg-slate-50 transition-colors"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Print View</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Pattern Header Card */}
+      <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xs relative overflow-hidden">
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
+          <div className="space-y-2 max-w-2xl">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-bold px-2.5 py-1 bg-amber-100 text-amber-900 rounded-lg">
+                {pattern.category}
+              </span>
+              <span
+                className={`text-xs font-bold px-2.5 py-1 rounded-lg ${
+                  pattern.difficulty === "Beginner"
+                    ? "bg-emerald-100 text-emerald-800"
+                    : pattern.difficulty === "Easy"
+                    ? "bg-blue-100 text-blue-800"
+                    : "bg-amber-100 text-amber-800"
+                }`}
+              >
+                {pattern.difficulty}
+              </span>
+              <span className="text-xs font-medium px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg">
+                ⏱️ {pattern.estimatedTime}
+              </span>
+              <span className="text-xs font-mono font-bold px-2.5 py-1 bg-purple-100 text-purple-800 rounded-lg">
+                {terminology} Terminology
+              </span>
+            </div>
+
+            <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+              {pattern.title}
+            </h1>
+            {pattern.subtitle && <p className="text-sm sm:text-base text-slate-600">{pattern.subtitle}</p>}
+          </div>
+
+          {/* Quick specs pill */}
+          <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 min-w-[240px] text-xs space-y-2 text-slate-700">
+            <div>
+              <span className="text-slate-400 font-medium block">Crochet Hook:</span>
+              <span className="font-bold text-slate-900 text-sm">{pattern.hook}</span>
+            </div>
+            {pattern.finishedSize && (
+              <div>
+                <span className="text-slate-400 font-medium block">Finished Dimensions:</span>
+                <span className="font-semibold text-slate-800">{pattern.finishedSize}</span>
+              </div>
+            )}
+            {pattern.gauge && (
+              <div>
+                <span className="text-slate-400 font-medium block">Gauge:</span>
+                <span className="font-semibold text-slate-800">{pattern.gauge}</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Global Progress Bar */}
+        <div className="mt-6 pt-6 border-t border-slate-100">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-700 mb-2">
+            <span className="flex items-center gap-1.5">
+              <Scissors className="w-4 h-4 text-amber-600" />
+              Project Progress: {completedStepsCount} of {totalStepsCount} Steps Completed
+            </span>
+            <span className="text-amber-700 font-black text-sm">{progressPercent}%</span>
+          </div>
+
+          <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden p-0.5 border border-slate-200">
+            <div
+              className="h-full bg-gradient-to-r from-amber-500 to-orange-500 rounded-full transition-all duration-500"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Floating Smart Row Counters Strip */}
+      <div className="bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-3xl p-5 sm:p-6 shadow-md">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2">
+            <div className="w-3 h-3 rounded-full bg-emerald-400 animate-pulse" />
+            <h3 className="font-bold text-base sm:text-lg">Smart Multi-Row Counter</h3>
+          </div>
+          <button
+            onClick={addNewCounter}
+            className="flex items-center gap-1 text-xs bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 rounded-xl transition-colors font-medium"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Sub-Counter
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+          {counters.map((c) => (
+            <div key={c.id} className="bg-white/10 border border-white/15 rounded-2xl p-4 flex flex-col justify-between">
+              <div className="flex items-center justify-between mb-2">
+                <input
+                  type="text"
+                  value={c.name}
+                  onChange={(e) => {
+                    const newName = e.target.value;
+                    setCounters((prev) => prev.map((item) => (item.id === c.id ? { ...item, name: newName } : item)));
+                  }}
+                  className="bg-transparent text-xs font-bold text-amber-300 focus:outline-none border-b border-transparent focus:border-amber-400"
+                />
+                {counters.length > 1 && (
+                  <button
+                    onClick={() => removeCounter(c.id)}
+                    className="text-white/40 hover:text-rose-400 text-xs px-1"
+                    title="Remove Counter"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              <div className="text-center my-3">
+                <span className="text-4xl sm:text-5xl font-black font-mono tracking-tight text-white">
+                  {c.current}
+                </span>
+                <span className="text-xs text-white/50 block mt-1">Current Count</span>
+              </div>
+
+              <div className="flex items-center gap-2 pt-2 border-t border-white/10">
+                <button
+                  onClick={() => updateCounter(c.id, -1)}
+                  className="flex-1 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl font-bold flex items-center justify-center transition-colors"
+                  title="Minus 1"
+                >
+                  <Minus className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => resetCounter(c.id)}
+                  className="px-3 py-2 bg-white/10 hover:bg-rose-500/30 text-white/70 hover:text-white rounded-xl transition-colors"
+                  title="Reset to 0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => updateCounter(c.id, 1)}
+                  className="flex-1 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl flex items-center justify-center transition-colors shadow-xs"
+                  title="Plus 1"
+                >
+                  <Plus className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Materials & Notions Checklist + Designer Notes */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-xs">
+          <h3 className="font-bold text-slate-900 text-base mb-3 flex items-center gap-2">
+            <span>🧶</span> Required Materials & Yarn
+          </h3>
+          <div className="space-y-2">
+            {pattern.materials.map((mat, idx) => {
+              const isChecked = checkedMaterials.includes(idx);
+              return (
+                <div
+                  key={idx}
+                  onClick={() =>
+                    setCheckedMaterials((prev) => (isChecked ? prev.filter((i) => i !== idx) : [...prev, idx]))
+                  }
+                  className={`flex items-start gap-2.5 p-2.5 rounded-xl border text-xs cursor-pointer transition-colors ${
+                    isChecked
+                      ? "bg-slate-50 border-slate-200 text-slate-400 line-through"
+                      : "bg-amber-50/40 border-amber-200/60 text-slate-800 hover:bg-amber-50"
+                  }`}
+                >
+                  <div className="mt-0.5">
+                    {isChecked ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    ) : (
+                      <Circle className="w-4 h-4 text-amber-500" />
+                    )}
+                  </div>
+                  <span className="leading-snug">{mat}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          {pattern.notions && pattern.notions.length > 0 && (
+            <div className="mt-4 pt-3 border-t border-slate-100 text-xs">
+              <span className="font-bold text-slate-700 block mb-1">Notions & Tools:</span>
+              <p className="text-slate-600">{pattern.notions.join(" • ")}</p>
+            </div>
+          )}
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col justify-between">
+          <div>
+            <h3 className="font-bold text-slate-900 text-base mb-3 flex items-center gap-2">
+              <Bookmark className="w-4 h-4 text-amber-600" /> Designer Notes & Tips
+            </h3>
+            <ul className="space-y-2 text-xs text-slate-700">
+              {pattern.designerNotes.map((note, idx) => (
+                <li key={idx} className="flex items-start gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200/70">
+                  <span className="text-amber-600 font-bold">•</span>
+                  <span>{note}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Abbreviation Legend */}
+          {pattern.abbreviations && pattern.abbreviations.length > 0 && (
+            <div className="mt-4 pt-3 border-t border-slate-100">
+              <span className="font-bold text-slate-800 text-xs block mb-1.5">Abbreviations Used:</span>
+              <div className="flex flex-wrap gap-1.5">
+                {pattern.abbreviations.map((abbr, idx) => (
+                  <span
+                    key={idx}
+                    className="text-xs px-2 py-0.5 bg-slate-100 border border-slate-200 rounded-md font-mono text-slate-700"
+                    title={abbr.meaning}
+                  >
+                    <span className="font-bold text-amber-800">{abbr.abbr}:</span> {abbr.meaning}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Interactive Step-by-Step Sections */}
+      <div className="space-y-6">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-bold text-slate-900">Pattern Instructions</h2>
+          <span className="text-xs text-slate-500">Click any step to mark as done</span>
+        </div>
+
+        {pattern.sections.map((section, secIdx) => {
+          const sectionStepIds = section.steps.map((_, stepIdx) => `${secIdx}-${stepIdx}`);
+          const sectionCompletedCount = sectionStepIds.filter((id) => completedSteps.includes(id)).length;
+          const isSectionComplete = sectionCompletedCount === section.steps.length;
+
+          return (
+            <div
+              key={secIdx}
+              className={`bg-white border rounded-3xl p-5 sm:p-6 shadow-xs transition-all ${
+                isSectionComplete ? "border-emerald-300 bg-emerald-50/20" : "border-slate-200"
+              }`}
+            >
+              <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2">
+                  <span className="w-7 h-7 rounded-lg bg-amber-100 text-amber-900 font-bold text-xs flex items-center justify-center">
+                    {secIdx + 1}
+                  </span>
+                  <h3 className="font-bold text-slate-900 text-base sm:text-lg">{section.sectionName}</h3>
+                </div>
+
+                <span className="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-700 rounded-full">
+                  {sectionCompletedCount}/{section.steps.length} Complete
+                </span>
+              </div>
+
+              <div className="space-y-2.5">
+                {section.steps.map((step, stepIdx) => {
+                  const stepId = `${secIdx}-${stepIdx}`;
+                  const isChecked = completedSteps.includes(stepId);
+
+                  return (
+                    <div
+                      key={stepIdx}
+                      id={`step-${stepId}`}
+                      className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition-all ${
+                        isChecked
+                          ? "bg-slate-50/80 border-slate-200 opacity-60"
+                          : "bg-white border-slate-200/80 hover:border-amber-300 hover:bg-amber-50/20"
+                      }`}
+                    >
+                      <div
+                        onClick={() => toggleStep(stepId)}
+                        className="flex items-start gap-3 cursor-pointer flex-1"
+                      >
+                        <div className="mt-0.5 shrink-0">
+                          {isChecked ? (
+                            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                          ) : (
+                            <Circle className="w-5 h-5 text-slate-300 hover:text-amber-500" />
+                          )}
+                        </div>
+
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`text-xs font-mono font-bold px-2 py-0.5 rounded-md ${
+                                isChecked
+                                  ? "bg-slate-200 text-slate-600 line-through"
+                                  : "bg-amber-100 text-amber-900"
+                              }`}
+                            >
+                              {step.stepNumber}
+                            </span>
+                            {step.stitchCount && (
+                              <span className="text-xs font-medium text-slate-500 italic">
+                                ({step.stitchCount})
+                              </span>
+                            )}
+                          </div>
+                          <p
+                            className={`text-sm mt-1 leading-relaxed ${
+                              isChecked ? "text-slate-400 line-through" : "text-slate-800 font-medium"
+                            }`}
+                          >
+                            {step.instruction}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Step Actions: Ask Doctor */}
+                      {onAskDoctorForStep && (
+                        <div className="flex items-center gap-1 self-end sm:self-center shrink-0">
+                          <button
+                            onClick={() => onAskDoctorForStep(step.instruction, pattern.title)}
+                            className="flex items-center gap-1 text-xs text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200/80 px-2.5 py-1 rounded-lg transition-colors font-medium"
+                            title="Ask AI to explain or troubleshoot this exact step"
+                          >
+                            <HelpCircle className="w-3.5 h-3.5" />
+                            <span>Explain Step</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Assembly & Finishing notes if available */}
+      {pattern.assemblyAndFinishing && pattern.assemblyAndFinishing.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-xs">
+          <h3 className="font-bold text-slate-900 text-base mb-3 flex items-center gap-2">
+            <span>🪡</span> Assembly & Finishing Instructions
+          </h3>
+          <div className="space-y-2">
+            {pattern.assemblyAndFinishing.map((item, idx) => (
+              <div key={idx} className="flex items-start gap-2.5 text-xs text-slate-700 bg-slate-50 p-3 rounded-xl border border-slate-200/60">
+                <span className="font-bold text-amber-700">{idx + 1}.</span>
+                <span>{item}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Scratchpad Project Notes */}
+      <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-xs space-y-3">
+        <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
+          <span>📝</span> My Project Scratchpad & Measurements
+        </h3>
+        <textarea
+          rows={3}
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder="Record notes here (e.g., 'Using 4.5mm hook instead of 5.0mm', 'Started sleeve on Oct 12', 'Yarn lot #402'). Saved automatically."
+          className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white resize-y"
+        />
+      </div>
+
+      {/* Celebration Modal / Banner when completed */}
+      {showCelebration && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl p-8 max-w-md w-full text-center shadow-2xl border border-amber-300 animate-in fade-in zoom-in duration-200">
+            <div className="w-16 h-16 rounded-3xl bg-amber-100 text-amber-600 flex items-center justify-center mx-auto mb-4 text-3xl shadow-xs">
+              🎉
+            </div>
+            <h3 className="text-2xl font-black text-slate-900">Congratulations!</h3>
+            <p className="text-sm text-slate-600 mt-2">
+              You completed all steps for <span className="font-bold text-slate-900">{pattern.title}</span>!
+            </p>
+            <div className="mt-6 flex flex-col gap-2.5">
+              <button
+                onClick={() => setShowCelebration(false)}
+                className="w-full py-3 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-sm transition-colors shadow-xs"
+              >
+                Keep Project Saved
+              </button>
+              <button
+                onClick={() => {
+                  setShowCelebration(false);
+                  onBack();
+                }}
+                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs transition-colors"
+              >
+                Explore More Patterns
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
