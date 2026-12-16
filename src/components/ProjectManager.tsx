@@ -1,5 +1,16 @@
 import React, { useState } from "react";
-import { Plus, Scissors, Trash2, ArrowRight, CheckCircle2, Clock, Package, Palette, Sparkles } from "lucide-react";
+import {
+  Plus,
+  Scissors,
+  Trash2,
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  Package,
+  Palette,
+  Sparkles,
+  FileDown,
+} from "lucide-react";
 import { ActiveProject, YarnStashItem, CrochetPattern, TerminologyType } from "../types";
 
 interface Props {
@@ -7,6 +18,7 @@ interface Props {
   yarnStash: YarnStashItem[];
   terminology: TerminologyType;
   onResumeProject: (project: ActiveProject) => void;
+  onExportProject?: (project: ActiveProject) => void;
   onDeleteProject: (projectId: string) => void;
   onAddStashItem: (item: YarnStashItem) => void;
   onDeleteStashItem: (itemId: string) => void;
@@ -18,6 +30,7 @@ export const ProjectManager: React.FC<Props> = ({
   yarnStash,
   terminology,
   onResumeProject,
+  onExportProject,
   onDeleteProject,
   onAddStashItem,
   onDeleteStashItem,
@@ -174,13 +187,23 @@ export const ProjectManager: React.FC<Props> = ({
                           <Trash2 className="w-4 h-4" />
                         </button>
 
-                        <button
-                          onClick={() => onResumeProject(proj)}
-                          className="flex items-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs"
-                        >
-                          <span>Resume Tracking</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => (onExportProject ? onExportProject(proj) : onResumeProject(proj))}
+                            className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-colors shadow-2xs"
+                            title="Export project progress report as PDF"
+                          >
+                            <FileDown className="w-3.5 h-3.5 text-slate-600" />
+                            <span>Export PDF</span>
+                          </button>
+                          <button
+                            onClick={() => onResumeProject(proj)}
+                            className="flex items-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs"
+                          >
+                            <span>Resume Tracking</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -223,12 +246,20 @@ export const ProjectManager: React.FC<Props> = ({
                     </div>
                     <h4 className="font-bold text-slate-900 text-sm">{proj.title}</h4>
                     <p className="text-xs text-slate-500 mt-1">Hook: {proj.hookUsed || "Standard"}</p>
-                    <div className="mt-3 pt-2 border-t border-emerald-200/50 flex justify-end">
+                    <div className="mt-3 pt-2 border-t border-emerald-200/50 flex items-center justify-between">
+                      <button
+                        onClick={() => (onExportProject ? onExportProject(proj) : onResumeProject(proj))}
+                        className="inline-flex items-center gap-1 text-xs text-emerald-800 font-semibold hover:underline"
+                        title="Export finished project summary as PDF"
+                      >
+                        <FileDown className="w-3.5 h-3.5" />
+                        <span>Export PDF</span>
+                      </button>
                       <button
                         onClick={() => onResumeProject(proj)}
                         className="text-xs text-emerald-800 font-bold hover:underline"
                       >
-                        View Pattern & Notes →
+                        View Details →
                       </button>
                     </div>
                   </div>

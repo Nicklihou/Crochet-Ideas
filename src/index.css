@@ -1,1 +1,35 @@
 @import "tailwindcss";
+
+@media print {
+  @page {
+    margin: 12mm 14mm 14mm 14mm;
+    size: portrait;
+  }
+
+  body {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    font-size: 10.5pt !important;
+    line-height: 1.4 !important;
+  }
+
+  /* Universal hide for screen navigation and footers during print */
+  header,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+
+  /* Prevent awkward page cuts in print sections and steps */
+  .print-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .print-page-break {
+    page-break-before: always !important;
+    break-before: page !important;
+  }
+}

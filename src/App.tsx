@@ -39,6 +39,7 @@ export function App() {
   // Selected Active Pattern for Interactive Tracker (if any)
   const [activePattern, setActivePattern] = useState<CrochetPattern | null>(null);
   const [activeProject, setActiveProject] = useState<ActiveProject | undefined>(undefined);
+  const [openTrackerWithExport, setOpenTrackerWithExport] = useState(false);
 
   // Custom AI Generated patterns
   const [customPatterns, setCustomPatterns] = useState<CrochetPattern[]>(() => {
@@ -161,6 +162,11 @@ export function App() {
     }
   };
 
+  const handleExportProject = (project: ActiveProject) => {
+    setOpenTrackerWithExport(true);
+    handleResumeProject(project);
+  };
+
   const handleUpdateProject = (updated: ActiveProject) => {
     setProjects((prev) => {
       const idx = prev.findIndex((p) => p.id === updated.id);
@@ -208,7 +214,7 @@ export function App() {
   return (
     <div className="min-h-screen bg-slate-50/60 text-slate-900 flex flex-col font-sans selection:bg-amber-200">
       {/* Top Main Navigation Header */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200">
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16 sm:h-18">
             {/* Logo */}
@@ -333,9 +339,13 @@ export function App() {
             pattern={activePattern}
             activeProject={activeProject}
             terminology={terminology}
-            onBack={() => setActivePattern(null)}
+            onBack={() => {
+              setActivePattern(null);
+              setOpenTrackerWithExport(false);
+            }}
             onUpdateProject={handleUpdateProject}
             onAskDoctorForStep={handleAskDoctorForStep}
+            initialShowExport={openTrackerWithExport}
           />
         ) : (
           <>
@@ -389,6 +399,7 @@ export function App() {
                 yarnStash={yarnStash}
                 terminology={terminology}
                 onResumeProject={handleResumeProject}
+                onExportProject={handleExportProject}
                 onDeleteProject={handleDeleteProject}
                 onAddStashItem={handleAddStashItem}
                 onDeleteStashItem={handleDeleteStashItem}
@@ -400,7 +411,7 @@ export function App() {
       </main>
 
       {/* Footer */}
-      <footer className="bg-white border-t border-slate-200 mt-auto py-6">
+      <footer className="bg-white border-t border-slate-200 mt-auto py-6 print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
           <div className="flex items-center gap-2">
             <span className="font-bold text-slate-800">Crochet Haven</span>

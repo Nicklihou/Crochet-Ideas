@@ -18,6 +18,10 @@ import {
   Bookmark,
   Volume2,
   VolumeX,
+  FileDown,
+  FileText,
+  X,
+  SlidersHorizontal,
 } from "lucide-react";
 import { CrochetPattern, ActiveProject, RowCounterState, TerminologyType } from "../types";
 
@@ -28,6 +32,7 @@ interface Props {
   onBack: () => void;
   onUpdateProject?: (project: ActiveProject) => void;
   onAskDoctorForStep?: (stepText: string, patternTitle: string) => void;
+  initialShowExport?: boolean;
 }
 
 export const InteractivePatternTracker: React.FC<Props> = ({
@@ -37,9 +42,23 @@ export const InteractivePatternTracker: React.FC<Props> = ({
   onBack,
   onUpdateProject,
   onAskDoctorForStep,
+  initialShowExport = false,
 }) => {
   // Sound effect state
   const [soundEnabled, setSoundEnabled] = useState(true);
+
+  // PDF Export Modal & Options State
+  const [showExportModal, setShowExportModal] = useState(initialShowExport);
+  const [exportOptions, setExportOptions] = useState({
+    includeCounters: true,
+    includeMaterials: true,
+    includeNotes: true,
+    includeSteps: true,
+    stepsFilter: "all" as "all" | "remaining",
+    includeDesignerNotes: true,
+    includeAbbreviations: true,
+    includeAssembly: true,
+  });
 
   // Completed steps tracking (format: `secIndex-stepIndex`)
   const [completedSteps, setCompletedSteps] = useState<string[]>(() => {
@@ -201,48 +220,70 @@ ${pattern.sections
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleExportPdf = () => {
+    const prevTitle = document.title;
+    const safeTitle = (pattern.title || "Crochet_Project").replace(/[^a-zA-Z0-9_-]/g, "_");
+    document.title = `${safeTitle}_Progress_CrochetHaven`;
+    window.print();
+    setTimeout(() => {
+      document.title = prevTitle;
+    }, 1200);
+  };
+
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-16">
-      {/* Top action bar */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <button
-          onClick={onBack}
-          className="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-slate-200 text-slate-700 hover:text-slate-900 rounded-xl text-sm font-semibold hover:bg-slate-50 transition-colors shadow-2xs"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back to Patterns
-        </button>
-
-        <div className="flex items-center gap-2">
+    <>
+      <div className="space-y-6 max-w-5xl mx-auto pb-16 print:hidden">
+        {/* Top action bar */}
+        <div className="flex items-center justify-between flex-wrap gap-3">
           <button
-            onClick={() => setSoundEnabled(!soundEnabled)}
-            className={`p-2 rounded-xl border text-xs font-semibold transition-colors ${
-              soundEnabled
-                ? "bg-amber-50 text-amber-900 border-amber-300"
-                : "bg-white text-slate-500 border-slate-200"
-            }`}
-            title={soundEnabled ? "Mute row click sounds" : "Enable row click sounds"}
+            onClick={onBack}
+            className="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-slate-200 text-slate-700 hover:text-slate-900 rounded-xl text-sm font-semibold hover:bg-slate-50 transition-colors shadow-2xs"
           >
-            {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            <ArrowLeft className="w-4 h-4" />
+            Back to Patterns
           </button>
 
-          <button
-            onClick={handleCopyPattern}
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 text-slate-700 hover:text-slate-900 rounded-xl text-xs font-semibold hover:bg-slate-50 transition-colors"
-          >
-            {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-            <span>{copied ? "Copied!" : "Copy Pattern"}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setSoundEnabled(!soundEnabled)}
+              className={`p-2 rounded-xl border text-xs font-semibold transition-colors ${
+                soundEnabled
+                  ? "bg-amber-50 text-amber-900 border-amber-300"
+                  : "bg-white text-slate-500 border-slate-200"
+              }`}
+              title={soundEnabled ? "Mute row click sounds" : "Enable row click sounds"}
+            >
+              {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
 
-          <button
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 text-slate-700 hover:text-slate-900 rounded-xl text-xs font-semibold hover:bg-slate-50 transition-colors"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Print View</span>
-          </button>
+            <button
+              onClick={handleCopyPattern}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 text-slate-700 hover:text-slate-900 rounded-xl text-xs font-semibold hover:bg-slate-50 transition-colors"
+            >
+              {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+              <span>{copied ? "Copied!" : "Copy Pattern"}</span>
+            </button>
+
+            <button
+              onClick={() => setShowExportModal(true)}
+              id="export-progress-pdf-btn"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-all shadow-2xs hover:shadow-xs"
+              title="Export project progress report as a PDF document for printing or saving"
+            >
+              <FileDown className="w-4 h-4" />
+              <span>Export Progress (PDF)</span>
+            </button>
+
+            <button
+              onClick={handleExportPdf}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 text-slate-700 hover:text-slate-900 rounded-xl text-xs font-semibold hover:bg-slate-50 transition-colors"
+              title="Quick browser print / save as PDF"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Quick Print</span>
+            </button>
+          </div>
         </div>
-      </div>
 
       {/* Pattern Header Card */}
       <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xs relative overflow-hidden">
@@ -639,6 +680,405 @@ ${pattern.sections
           </div>
         </div>
       )}
+
+      {/* Export Progress as PDF / Print Settings Modal */}
+      {showExportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-lg w-full shadow-2xl border border-slate-200 animate-in fade-in zoom-in duration-150 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
+                  <FileDown className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-lg">Export Project Progress</h3>
+                  <p className="text-xs text-slate-500">Save as PDF or print a clean working document</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowExportModal(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                title="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Browser PDF Notice / Guide */}
+            <div className="my-4 p-3.5 bg-amber-50 border border-amber-200 rounded-2xl text-xs space-y-1 text-amber-950">
+              <div className="font-bold flex items-center gap-1.5 text-amber-900">
+                <Printer className="w-4 h-4 text-amber-700" />
+                <span>Browser Print & Save as PDF Utility</span>
+              </div>
+              <p className="leading-relaxed text-amber-900/90 text-2xs">
+                When your browser's print dialog opens, set <strong>Destination</strong> to <strong>"Save as PDF"</strong> to save this progress document to your computer or phone. You can also send directly to a printer for hard-copy sofa crocheting!
+              </p>
+            </div>
+
+            {/* Document Contents Configuration */}
+            <div className="space-y-3 my-4">
+              <span className="text-xs font-bold text-slate-800 block">Customize Document Contents:</span>
+
+              <label className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer text-xs">
+                <span className="font-medium text-slate-800">Current Row Counters Snapshot</span>
+                <input
+                  type="checkbox"
+                  checked={exportOptions.includeCounters}
+                  onChange={(e) => setExportOptions({ ...exportOptions, includeCounters: e.target.checked })}
+                  className="w-4 h-4 accent-amber-600 rounded"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer text-xs">
+                <span className="font-medium text-slate-800">Materials & Yarn Checklist (with check status)</span>
+                <input
+                  type="checkbox"
+                  checked={exportOptions.includeMaterials}
+                  onChange={(e) => setExportOptions({ ...exportOptions, includeMaterials: e.target.checked })}
+                  className="w-4 h-4 accent-amber-600 rounded"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer text-xs">
+                <span className="font-medium text-slate-800">My Project Scratchpad Notes & Measurements</span>
+                <input
+                  type="checkbox"
+                  checked={exportOptions.includeNotes}
+                  onChange={(e) => setExportOptions({ ...exportOptions, includeNotes: e.target.checked })}
+                  className="w-4 h-4 accent-amber-600 rounded"
+                />
+              </label>
+
+              <div className="p-2.5 rounded-xl border border-slate-200 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-slate-800">Step-by-Step Instructions</span>
+                  <input
+                    type="checkbox"
+                    checked={exportOptions.includeSteps}
+                    onChange={(e) => setExportOptions({ ...exportOptions, includeSteps: e.target.checked })}
+                    className="w-4 h-4 accent-amber-600 rounded"
+                  />
+                </div>
+
+                {exportOptions.includeSteps && (
+                  <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row items-start sm:items-center gap-3 text-2xs">
+                    <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 font-medium">
+                      <input
+                        type="radio"
+                        name="stepsFilter"
+                        checked={exportOptions.stepsFilter === "all"}
+                        onChange={() => setExportOptions({ ...exportOptions, stepsFilter: "all" })}
+                        className="accent-amber-600"
+                      />
+                      <span>All Steps (with completion checkmarks)</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer text-slate-700 font-medium">
+                      <input
+                        type="radio"
+                        name="stepsFilter"
+                        checked={exportOptions.stepsFilter === "remaining"}
+                        onChange={() => setExportOptions({ ...exportOptions, stepsFilter: "remaining" })}
+                        className="accent-amber-600"
+                      />
+                      <span>Remaining Steps Only ({totalStepsCount - completedStepsCount} left)</span>
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              <label className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer text-xs">
+                <span className="font-medium text-slate-800">Designer Tips & Terminology Abbreviations</span>
+                <input
+                  type="checkbox"
+                  checked={exportOptions.includeDesignerNotes}
+                  onChange={(e) =>
+                    setExportOptions({
+                      ...exportOptions,
+                      includeDesignerNotes: e.target.checked,
+                      includeAbbreviations: e.target.checked,
+                    })
+                  }
+                  className="w-4 h-4 accent-amber-600 rounded"
+                />
+              </label>
+            </div>
+
+            {/* Live Snapshot summary */}
+            <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3 text-xs space-y-1 text-slate-600">
+              <div className="flex items-center justify-between font-bold text-slate-900">
+                <span>{pattern.title}</span>
+                <span className="text-amber-700 font-black">{progressPercent}% Done</span>
+              </div>
+              <div className="text-2xs text-slate-500">
+                {completedStepsCount} of {totalStepsCount} steps completed • Hook: {pattern.hook} • {counters.map((c) => `${c.name}: ${c.current}`).join(", ")}
+              </div>
+            </div>
+
+            {/* Action Buttons */}
+            <div className="mt-6 flex items-center justify-end gap-2.5">
+              <button
+                onClick={() => setShowExportModal(false)}
+                className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  handleExportPdf();
+                }}
+                className="flex items-center gap-2 px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-xs transition-colors shadow-xs"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Print / Save as PDF</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
+
+    {/* DEDICATED PRINTABLE DOCUMENT (Exclusively visible in browser print / Save-as-PDF preview) */}
+    <div className="hidden print:block text-slate-900 bg-white p-2 text-xs">
+      {/* Document Header */}
+      <div className="border-b-2 border-slate-900 pb-3 mb-4 flex items-start justify-between">
+        <div>
+          <div className="text-2xs uppercase tracking-widest font-black text-amber-800">
+            Crochet Haven • Project Progress Report
+          </div>
+          <h1 className="text-2xl font-black text-slate-950 mt-1 tracking-tight">
+            {pattern.title}
+          </h1>
+          {pattern.subtitle && (
+            <p className="text-xs text-slate-600 mt-0.5">{pattern.subtitle}</p>
+          )}
+        </div>
+        <div className="text-right text-xs text-slate-600">
+          <div className="font-bold text-slate-900">
+            {completedStepsCount === totalStepsCount && totalStepsCount > 0 ? "STATUS: COMPLETED" : "STATUS: IN PROGRESS"}
+          </div>
+          <div>Date: {new Date().toLocaleDateString(undefined, { dateStyle: "medium" })}</div>
+          <div className="font-mono text-2xs">{terminology} Terminology</div>
+        </div>
+      </div>
+
+      {/* Quick Specifications Bar */}
+      <div className="grid grid-cols-4 gap-2 text-xs border border-slate-300 rounded-xl p-2.5 mb-4 bg-slate-50 print-avoid-break">
+        <div>
+          <span className="text-slate-500 block text-2xs uppercase font-bold">Category</span>
+          <span className="font-bold text-slate-900">{pattern.category}</span>
+        </div>
+        <div>
+          <span className="text-slate-500 block text-2xs uppercase font-bold">Difficulty</span>
+          <span className="font-bold text-slate-900">{pattern.difficulty}</span>
+        </div>
+        <div>
+          <span className="text-slate-500 block text-2xs uppercase font-bold">Hook Size</span>
+          <span className="font-bold text-slate-900">{activeProject?.hookUsed || pattern.hook}</span>
+        </div>
+        <div>
+          <span className="text-slate-500 block text-2xs uppercase font-bold">Estimated Time</span>
+          <span className="font-bold text-slate-900">{pattern.estimatedTime}</span>
+        </div>
+        {pattern.gauge && (
+          <div className="col-span-2 mt-1 pt-1 border-t border-slate-200">
+            <span className="text-slate-500 block text-2xs uppercase font-bold">Gauge</span>
+            <span className="text-slate-800 text-2xs">{pattern.gauge}</span>
+          </div>
+        )}
+        {pattern.finishedSize && (
+          <div className="col-span-2 mt-1 pt-1 border-t border-slate-200">
+            <span className="text-slate-500 block text-2xs uppercase font-bold">Finished Dimensions</span>
+            <span className="text-slate-800 text-2xs">{pattern.finishedSize}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Progress Metrics Bar */}
+      <div className="border border-slate-300 rounded-xl p-3 mb-4 bg-slate-50 print-avoid-break">
+        <div className="flex items-center justify-between text-xs font-bold text-slate-800 mb-1.5">
+          <span>Step Completion Progress</span>
+          <span className="font-black text-slate-900">
+            {completedStepsCount} of {totalStepsCount} Steps Completed ({progressPercent}%)
+          </span>
+        </div>
+        <div className="w-full h-3 bg-slate-200 border border-slate-400 rounded-full overflow-hidden p-0.5">
+          <div
+            className="h-full bg-slate-800 rounded-full"
+            style={{ width: `${progressPercent}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Row Counters Snapshot */}
+      {exportOptions.includeCounters && counters.length > 0 && (
+        <div className="mb-4 print-avoid-break">
+          <h2 className="text-xs font-black uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2">
+            Row Counters Status (at time of export)
+          </h2>
+          <div className="grid grid-cols-3 gap-3">
+            {counters.map((c) => (
+              <div key={c.id} className="border border-slate-300 rounded-xl p-2.5 text-center bg-slate-50">
+                <span className="text-2xs font-bold text-slate-600 block truncate">{c.name}</span>
+                <span className="text-2xl font-black font-mono text-slate-900 my-0.5 block">{c.current}</span>
+                <span className="text-3xs text-slate-400 uppercase">Current Count</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Materials & Supplies */}
+      {exportOptions.includeMaterials && (
+        <div className="mb-4 print-avoid-break">
+          <h2 className="text-xs font-black uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2">
+            Materials & Notions Checklist
+          </h2>
+          <div className="space-y-1">
+            {pattern.materials.map((mat, idx) => {
+              const isChecked = checkedMaterials.includes(idx);
+              return (
+                <div key={idx} className="flex items-start gap-2 text-xs py-0.5">
+                  <span className="font-mono font-bold text-slate-900 w-5">
+                    {isChecked ? "[✓]" : "[  ]"}
+                  </span>
+                  <span className={isChecked ? "line-through text-slate-500" : "text-slate-800"}>
+                    {mat} {isChecked ? "(Prepared)" : ""}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          {pattern.notions && pattern.notions.length > 0 && (
+            <div className="mt-2 text-2xs text-slate-600 border-t border-slate-200 pt-1.5">
+              <strong className="text-slate-800">Notions & Tools:</strong> {pattern.notions.join(" • ")}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Scratchpad Project Notes */}
+      {exportOptions.includeNotes && notes.trim() && (
+        <div className="mb-4 print-avoid-break">
+          <h2 className="text-xs font-black uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2">
+            Crafter's Scratchpad & Personal Notes
+          </h2>
+          <div className="p-2.5 border border-amber-300 bg-amber-50/50 rounded-xl text-xs text-slate-800 whitespace-pre-wrap">
+            {notes}
+          </div>
+        </div>
+      )}
+
+      {/* Designer Notes & Abbreviations */}
+      {exportOptions.includeDesignerNotes && pattern.designerNotes && pattern.designerNotes.length > 0 && (
+        <div className="mb-4 print-avoid-break">
+          <h2 className="text-xs font-black uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2">
+            Designer Tips & Techniques
+          </h2>
+          <ul className="list-disc list-inside space-y-0.5 text-xs text-slate-700">
+            {pattern.designerNotes.map((note, idx) => (
+              <li key={idx}>{note}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {exportOptions.includeAbbreviations && pattern.abbreviations && pattern.abbreviations.length > 0 && (
+        <div className="mb-4 print-avoid-break">
+          <h2 className="text-xs font-black uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2">
+            Abbreviations Key ({terminology} Terms)
+          </h2>
+          <div className="flex flex-wrap gap-2 text-2xs text-slate-700">
+            {pattern.abbreviations.map((abbr, idx) => (
+              <span key={idx} className="border border-slate-300 rounded px-1.5 py-0.5 bg-slate-50">
+                <strong>{abbr.abbr}:</strong> {abbr.meaning}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Instructions */}
+      {exportOptions.includeSteps && (
+        <div className="mb-4">
+          <h2 className="text-xs font-black uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-3">
+            Pattern Instructions {exportOptions.stepsFilter === "remaining" ? "(Remaining Steps Only)" : "(Step Checklist)"}
+          </h2>
+
+          {pattern.sections.map((sec, secIdx) => {
+            const displayedSteps = sec.steps.filter((_, stepIdx) => {
+              if (exportOptions.stepsFilter === "remaining") {
+                return !completedSteps.includes(`${secIdx}-${stepIdx}`);
+              }
+              return true;
+            });
+
+            if (displayedSteps.length === 0 && exportOptions.stepsFilter === "remaining") {
+              return null;
+            }
+
+            return (
+              <div key={secIdx} className="mb-4 print-avoid-break">
+                <div className="bg-slate-100 border border-slate-300 px-2.5 py-1 rounded-lg text-xs font-bold text-slate-900 mb-2 flex items-center justify-between">
+                  <span>Section {secIdx + 1}: {sec.sectionName}</span>
+                </div>
+
+                <div className="space-y-1.5 pl-1">
+                  {sec.steps.map((st, stepIdx) => {
+                    const stepId = `${secIdx}-${stepIdx}`;
+                    const isStepCompleted = completedSteps.includes(stepId);
+
+                    if (exportOptions.stepsFilter === "remaining" && isStepCompleted) {
+                      return null;
+                    }
+
+                    return (
+                      <div
+                        key={stepIdx}
+                        className="flex items-start gap-2 text-xs py-1 border-b border-slate-100 print-avoid-break"
+                      >
+                        <span className="font-mono font-bold text-slate-900 shrink-0 w-6">
+                          {isStepCompleted ? "[✓]" : "[  ]"}
+                        </span>
+                        <div className="flex-1">
+                          <span className="font-bold text-slate-900 mr-1.5">{st.stepNumber}:</span>
+                          <span className={isStepCompleted ? "text-slate-500 line-through" : "text-slate-900"}>
+                            {st.instruction}
+                          </span>
+                          {st.stitchCount && (
+                            <span className="text-slate-500 font-mono text-2xs ml-1">
+                              ({st.stitchCount})
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Assembly & Finishing */}
+      {exportOptions.includeAssembly && pattern.assemblyAndFinishing && pattern.assemblyAndFinishing.length > 0 && (
+        <div className="mb-4 print-avoid-break">
+          <h2 className="text-xs font-black uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2">
+            Assembly & Finishing
+          </h2>
+          <ol className="list-decimal list-inside space-y-1 text-xs text-slate-700">
+            {pattern.assemblyAndFinishing.map((item, idx) => (
+              <li key={idx}>{item}</li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      {/* Document Footer */}
+      <div className="border-t border-slate-300 pt-2 text-center text-3xs text-slate-500 print-avoid-break">
+        Crochet Haven Studio • Printed/Saved using browser PDF print utility • Keep crocheting with joy!
+      </div>
+    </div>
+  </>
   );
 };
