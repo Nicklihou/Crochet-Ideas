@@ -1,6 +1,6 @@
 {
   "name": "Crochet Haven - Ideas & Learning Studio",
   "description": "An interactive crochet learning, pattern discovery, stitch visualizer, and AI pattern generator with smart row counters and calculators.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

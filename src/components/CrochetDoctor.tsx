@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Sparkles, Stethoscope, Loader2, AlertCircle, CheckCircle2, ArrowRight, HelpCircle, Lightbulb } from "lucide-react";
+import { Sparkles, Stethoscope, Loader2, AlertCircle, CheckCircle2, ArrowRight, HelpCircle, Lightbulb, ExternalLink, Globe } from "lucide-react";
 import { TerminologyType, TroubleshootResult } from "../types";
 
 interface Props {
@@ -246,6 +246,30 @@ export const CrochetDoctor: React.FC<Props> = ({ terminology, initialQuestion = 
               <p className="text-emerald-800 italic leading-relaxed">{diagnosis.encouragement}</p>
             </div>
           </div>
+
+          {/* Grounded Google Search Sources */}
+          {diagnosis.sources && diagnosis.sources.length > 0 && (
+            <div className="pt-4 border-t border-slate-100 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                <Globe className="w-3.5 h-3.5 text-blue-600" />
+                <span>Verified Web Sources (Google Search Grounding)</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {diagnosis.sources.map((src, idx) => (
+                  <a
+                    key={idx}
+                    href={src.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-xl text-xs text-blue-700 font-medium transition-colors"
+                  >
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                    <span className="truncate max-w-[240px]">{src.title || src.url}</span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

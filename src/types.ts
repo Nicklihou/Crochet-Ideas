@@ -147,6 +147,26 @@ export interface StashMatchmakerResult {
   ideas: StashIdea[];
 }
 
+export interface SearchSource {
+  url: string;
+  title?: string;
+}
+
+export interface GroundedSearchResult {
+  query: string;
+  answer: string;
+  sources: SearchSource[];
+}
+
+export interface VoiceActionLog {
+  id: string;
+  toolName: string;
+  summary: string;
+  timestamp: number;
+  status: "success" | "error";
+  sources?: SearchSource[];
+}
+
 export interface TroubleshootResult {
   summary: string;
   rootCauses: string[];
@@ -159,4 +179,5 @@ export interface TroubleshootResult {
   visualExplanation?: string;
   commonPitfallsToAvoid: string[];
   encouragement: string;
+  sources?: SearchSource[];
 }

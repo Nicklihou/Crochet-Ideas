@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   BookOpen,
   Sparkles,
@@ -12,6 +12,8 @@ import {
   Search,
   Menu,
   X,
+  Mic,
+  Radio,
 } from "lucide-react";
 import { TerminologyType, CrochetPattern, ActiveProject, YarnStashItem } from "./types";
 import { SAMPLE_PATTERNS } from "./data/crochetKnowledge";
@@ -23,8 +25,10 @@ import { StashMatchmaker } from "./components/StashMatchmaker";
 import { CrochetDoctor } from "./components/CrochetDoctor";
 import { CrochetCalculators } from "./components/CrochetCalculators";
 import { ProjectManager } from "./components/ProjectManager";
+import { LiveVoiceCompanion } from "./components/LiveVoiceCompanion";
+import { executeLiveVoiceTool, LiveAppSnapshot, AppNavTab } from "./utils/liveToolExecutor";
 
-type NavTab = "academy" | "patterns" | "ai-designer" | "stash-matchmaker" | "doctor" | "calculators" | "projects";
+type NavTab = AppNavTab;
 
 export function App() {
   // Terminology Preference: US vs UK
@@ -123,6 +127,36 @@ export function App() {
   // Doctor Question pre-fill
   const [doctorInitialQuestion, setDoctorInitialQuestion] = useState("");
 
+  // Live Voice Companion state
+  const [voicePanelOpen, setVoicePanelOpen] = useState(false);
+  const [isVoiceConnected, setIsVoiceConnected] = useState(false);
+  const [lastVoiceEdit, setLastVoiceEdit] = useState<{
+    summary: string;
+    target?: string;
+    timestamp: number;
+  } | null>(null);
+  const voiceHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Keep synchronous snapshot ref so chained voice tool calls in one turn see each other's updates
+  const liveSnapshotRef = useRef<LiveAppSnapshot>({
+    terminology,
+    activeTab,
+    activePattern,
+    activeProject,
+    projects,
+    customPatterns,
+    yarnStash,
+  });
+  liveSnapshotRef.current = {
+    terminology,
+    activeTab,
+    activePattern,
+    activeProject,
+    projects,
+    customPatterns,
+    yarnStash,
+  };
+
   // Persist State to LocalStorage
   useEffect(() => {
     localStorage.setItem("crochet_terminology", terminology);
@@ -142,10 +176,10 @@ export function App() {
 
   // Handlers
   const handleSelectPattern = (pattern: CrochetPattern) => {
-    // Check if an existing active project matches
+    // Check if an existing active project matches (preserving any live voice edits)
     const existing = projects.find((p) => p.patternId === pattern.id || p.title === pattern.title);
     setActiveProject(existing);
-    setActivePattern(pattern);
+    setActivePattern(existing?.patternData || pattern);
   };
 
   const handleResumeProject = (project: ActiveProject) => {
@@ -168,6 +202,7 @@ export function App() {
   };
 
   const handleUpdateProject = (updated: ActiveProject) => {
+    setActiveProject((curr) => (curr && curr.id === updated.id ? updated : updated));
     setProjects((prev) => {
       const idx = prev.findIndex((p) => p.id === updated.id);
       if (idx >= 0) {
@@ -181,6 +216,9 @@ export function App() {
 
   const handleDeleteProject = (projectId: string) => {
     setProjects((prev) => prev.filter((p) => p.id !== projectId));
+    if (activeProject?.id === projectId) {
+      setActiveProject(undefined);
+    }
   };
 
   const handleAddStashItem = (item: YarnStashItem) => {
@@ -199,6 +237,114 @@ export function App() {
     setDoctorInitialQuestion(`In the pattern "${patternTitle}", what does this instruction mean and how do I do it correctly: "${stepText}"?`);
     setActivePattern(null);
     setActiveTab("doctor");
+  };
+
+  // Live Voice mutation helper: updates active pattern + project + customPatterns in lockstep
+  const updatePatternLive = (updatedPattern: CrochetPattern, updatedProject?: ActiveProject) => {
+    setActivePattern(updatedPattern);
+    liveSnapshotRef.current = { ...liveSnapshotRef.current, activePattern: updatedPattern };
+
+    // Keep customPatterns in sync if this pattern lives there
+    setCustomPatterns((prev) => {
+      const idx = prev.findIndex((p) => p.id === updatedPattern.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = updatedPattern;
+        liveSnapshotRef.current = { ...liveSnapshotRef.current, customPatterns: next };
+        return next;
+      }
+      return prev;
+    });
+
+    if (updatedProject) {
+      setActiveProject(updatedProject);
+      liveSnapshotRef.current = { ...liveSnapshotRef.current, activeProject: updatedProject };
+      setProjects((prev) => {
+        const idx = prev.findIndex((p) => p.id === updatedProject.id);
+        const next = idx >= 0 ? prev.map((p, i) => (i === idx ? updatedProject : p)) : [updatedProject, ...prev];
+        liveSnapshotRef.current = { ...liveSnapshotRef.current, projects: next };
+        return next;
+      });
+    }
+  };
+
+  const triggerVoiceHighlight = (summary: string, target?: string) => {
+    if (voiceHighlightTimerRef.current) clearTimeout(voiceHighlightTimerRef.current);
+    setLastVoiceEdit({ summary, target, timestamp: Date.now() });
+    voiceHighlightTimerRef.current = setTimeout(() => {
+      setLastVoiceEdit(null);
+    }, 6000);
+  };
+
+  const handleVoiceToolCall = (toolName: string, args: Record<string, any>) => {
+    const outcome = executeLiveVoiceTool(toolName, args, liveSnapshotRef.current, {
+      setTerminology: (t) => {
+        liveSnapshotRef.current = { ...liveSnapshotRef.current, terminology: t };
+        setTerminology(t);
+      },
+      setActiveTab: (tab) => {
+        liveSnapshotRef.current = { ...liveSnapshotRef.current, activeTab: tab };
+        setActiveTab(tab);
+      },
+      setActivePattern: (p) => {
+        liveSnapshotRef.current = { ...liveSnapshotRef.current, activePattern: p };
+        setActivePattern(p);
+      },
+      setActiveProject: (proj) => {
+        liveSnapshotRef.current = { ...liveSnapshotRef.current, activeProject: proj };
+        setActiveProject(proj);
+      },
+      upsertProject: (proj) => {
+        const prev = liveSnapshotRef.current.projects;
+        const idx = prev.findIndex((p) => p.id === proj.id);
+        const next = idx >= 0 ? prev.map((p, i) => (i === idx ? proj : p)) : [proj, ...prev];
+        liveSnapshotRef.current = { ...liveSnapshotRef.current, projects: next };
+        setProjects(next);
+      },
+      updatePatternLive,
+      setOpenTrackerWithExport,
+      addStashItem: (item) => {
+        const next = [item, ...liveSnapshotRef.current.yarnStash];
+        liveSnapshotRef.current = { ...liveSnapshotRef.current, yarnStash: next };
+        setYarnStash(next);
+      },
+      updateStashList: (next) => {
+        liveSnapshotRef.current = { ...liveSnapshotRef.current, yarnStash: next };
+        setYarnStash(next);
+      },
+    });
+
+    if (outcome.status === "success") {
+      triggerVoiceHighlight(outcome.summary, outcome.highlightTarget);
+    }
+    return outcome;
+  };
+
+  const handlePatternGeneratedByVoice = (pattern: CrochetPattern) => {
+    const newProj: ActiveProject = {
+      id: `proj-${pattern.id}`,
+      title: pattern.title,
+      category: pattern.category,
+      patternId: pattern.id,
+      patternData: pattern,
+      currentSectionIndex: 0,
+      currentStepIndex: 0,
+      completedStepIds: [],
+      counters: [
+        { id: "main-counter", name: "Main Row / Round", current: 0 },
+        { id: "repeat-counter", name: "Section Repeats", current: 0 },
+      ],
+      notes: "",
+      startedAt: new Date().toISOString(),
+      lastWorkedOn: new Date().toISOString(),
+      status: "In Progress",
+      hookUsed: pattern.hook,
+    };
+    setCustomPatterns((prev) => [pattern, ...prev]);
+    setProjects((prev) => [newProj, ...prev]);
+    setActiveProject(newProj);
+    setActivePattern(pattern);
+    triggerVoiceHighlight(`Created & opened "${pattern.title}"`, "header");
   };
 
   const navItems: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -264,8 +410,25 @@ export function App() {
               })}
             </nav>
 
-            {/* Terminology Switcher & Mobile toggle */}
-            <div className="flex items-center gap-2.5">
+            {/* Voice Co-Pilot, Terminology Switcher & Mobile toggle */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setVoicePanelOpen((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-2xs ${
+                  isVoiceConnected
+                    ? "bg-emerald-600 hover:bg-emerald-700 text-white ring-2 ring-emerald-300/60"
+                    : "bg-slate-900 hover:bg-slate-800 text-white"
+                }`}
+                title="Open Hands-Free Live Voice Companion"
+              >
+                {isVoiceConnected ? (
+                  <Radio className="w-3.5 h-3.5 animate-pulse" />
+                ) : (
+                  <Mic className="w-3.5 h-3.5 text-amber-400" />
+                )}
+                <span className="hidden sm:inline">{isVoiceConnected ? "Voice Live" : "Voice"}</span>
+              </button>
+
               {/* US vs UK Terminology Toggle */}
               <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
                 <button
@@ -346,6 +509,9 @@ export function App() {
             onUpdateProject={handleUpdateProject}
             onAskDoctorForStep={handleAskDoctorForStep}
             initialShowExport={openTrackerWithExport}
+            lastVoiceEdit={lastVoiceEdit}
+            isVoiceActive={isVoiceConnected}
+            onOpenVoice={() => setVoicePanelOpen(true)}
           />
         ) : (
           <>
@@ -434,6 +600,23 @@ export function App() {
           </div>
         </div>
       </footer>
+      {/* Persistent Hands-Free Live Voice Companion */}
+      <LiveVoiceCompanion
+        isOpen={voicePanelOpen}
+        onOpenChange={setVoicePanelOpen}
+        appSnapshot={{
+          terminology,
+          activeTab,
+          activePattern,
+          activeProject,
+          projects,
+          customPatterns,
+          yarnStash,
+        }}
+        onConnectionChange={setIsVoiceConnected}
+        onExecuteToolCall={handleVoiceToolCall}
+        onPatternGeneratedByVoice={handlePatternGeneratedByVoice}
+      />
     </div>
   );
 }

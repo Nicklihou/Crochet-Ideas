@@ -22,6 +22,8 @@ import {
   FileText,
   X,
   SlidersHorizontal,
+  Mic,
+  Radio,
 } from "lucide-react";
 import { CrochetPattern, ActiveProject, RowCounterState, TerminologyType } from "../types";
 
@@ -33,7 +35,15 @@ interface Props {
   onUpdateProject?: (project: ActiveProject) => void;
   onAskDoctorForStep?: (stepText: string, patternTitle: string) => void;
   initialShowExport?: boolean;
+  lastVoiceEdit?: { summary: string; target?: string; timestamp: number } | null;
+  isVoiceActive?: boolean;
+  onOpenVoice?: () => void;
 }
+
+const DEFAULT_COUNTERS: RowCounterState[] = [
+  { id: "main-counter", name: "Main Row / Round", current: 0, target: undefined },
+  { id: "repeat-counter", name: "Section Repeats", current: 0, target: undefined },
+];
 
 export const InteractivePatternTracker: React.FC<Props> = ({
   pattern,
@@ -43,6 +53,9 @@ export const InteractivePatternTracker: React.FC<Props> = ({
   onUpdateProject,
   onAskDoctorForStep,
   initialShowExport = false,
+  lastVoiceEdit = null,
+  isVoiceActive = false,
+  onOpenVoice,
 }) => {
   // Sound effect state
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -70,10 +83,7 @@ export const InteractivePatternTracker: React.FC<Props> = ({
     if (activeProject?.counters && activeProject.counters.length > 0) {
       return activeProject.counters;
     }
-    return [
-      { id: "main-counter", name: "Main Row / Round", current: 0, target: undefined },
-      { id: "repeat-counter", name: "Section Repeats", current: 0, target: undefined },
-    ];
+    return DEFAULT_COUNTERS;
   });
 
   // Project notes
@@ -81,6 +91,39 @@ export const InteractivePatternTracker: React.FC<Props> = ({
   const [checkedMaterials, setCheckedMaterials] = useState<number[]>([]);
   const [copied, setCopied] = useState(false);
   const [showCelebration, setShowCelebration] = useState(false);
+
+  // Sync reactive open-export trigger (e.g. from Live Voice)
+  useEffect(() => {
+    if (initialShowExport) {
+      setShowExportModal(true);
+    }
+  }, [initialShowExport]);
+
+  // Sync external updates (e.g. Live Voice mutations or switching projects) into local tracker state
+  useEffect(() => {
+    if (activeProject) {
+      setCompletedSteps(activeProject.completedStepIds || []);
+      setCounters(
+        activeProject.counters && activeProject.counters.length > 0
+          ? activeProject.counters
+          : DEFAULT_COUNTERS
+      );
+      setNotes(activeProject.notes || "");
+    } else {
+      setCompletedSteps([]);
+      setCounters(DEFAULT_COUNTERS);
+      setNotes("");
+    }
+  }, [activeProject, pattern.id]);
+
+  // Scroll smoothly to any step/section edited live by Voice
+  useEffect(() => {
+    if (!lastVoiceEdit?.target) return;
+    const el = document.getElementById(lastVoiceEdit.target);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [lastVoiceEdit?.timestamp]);
 
   // Play audio chime
   const playClickSound = () => {
@@ -138,68 +181,92 @@ export const InteractivePatternTracker: React.FC<Props> = ({
   const completedStepsCount = completedSteps.length;
   const progressPercent = totalStepsCount > 0 ? Math.round((completedStepsCount / totalStepsCount) * 100) : 0;
 
+  // Emit project updates to parent directly on user edits (avoids effect loops with live voice updates)
+  const emitProjectUpdate = (
+    nextCompleted: string[],
+    nextCounters: RowCounterState[],
+    nextNotes: string
+  ) => {
+    if (!onUpdateProject) return;
+    const updatedProj: ActiveProject = {
+      id: activeProject?.id || `proj-${pattern.id || Date.now()}`,
+      title: pattern.title,
+      category: pattern.category,
+      patternId: pattern.id,
+      patternData: pattern,
+      currentSectionIndex: 0,
+      currentStepIndex: 0,
+      completedStepIds: nextCompleted,
+      counters: nextCounters,
+      notes: nextNotes,
+      startedAt: activeProject?.startedAt || new Date().toISOString(),
+      lastWorkedOn: new Date().toISOString(),
+      status:
+        nextCompleted.length === totalStepsCount && totalStepsCount > 0
+          ? "Completed"
+          : "In Progress",
+      hookUsed: pattern.hook,
+    };
+    onUpdateProject(updatedProj);
+  };
+
   // Toggle step completion
   const toggleStep = (stepId: string) => {
     playClickSound();
-    setCompletedSteps((prev) => {
-      const next = prev.includes(stepId) ? prev.filter((id) => id !== stepId) : [...prev, stepId];
-      if (next.length === totalStepsCount && totalStepsCount > 0 && !prev.includes(stepId)) {
-        setShowCelebration(true);
-        playCompleteSound();
-      }
-      return next;
-    });
+    const next = completedSteps.includes(stepId)
+      ? completedSteps.filter((id) => id !== stepId)
+      : [...completedSteps, stepId];
+    if (next.length === totalStepsCount && totalStepsCount > 0 && !completedSteps.includes(stepId)) {
+      setShowCelebration(true);
+      playCompleteSound();
+    }
+    setCompletedSteps(next);
+    emitProjectUpdate(next, counters, notes);
   };
 
   // Counter operations
   const updateCounter = (id: string, delta: number) => {
     playClickSound();
-    setCounters((prev) =>
-      prev.map((c) => {
-        if (c.id === id) {
-          const nextVal = Math.max(0, c.current + delta);
-          return { ...c, current: nextVal };
-        }
-        return c;
-      })
-    );
+    const next = counters.map((c) => {
+      if (c.id === id) {
+        const nextVal = Math.max(0, c.current + delta);
+        return { ...c, current: nextVal };
+      }
+      return c;
+    });
+    setCounters(next);
+    emitProjectUpdate(completedSteps, next, notes);
   };
 
   const resetCounter = (id: string) => {
-    setCounters((prev) => prev.map((c) => (c.id === id ? { ...c, current: 0 } : c)));
+    const next = counters.map((c) => (c.id === id ? { ...c, current: 0 } : c));
+    setCounters(next);
+    emitProjectUpdate(completedSteps, next, notes);
   };
 
   const addNewCounter = () => {
     const newId = `counter-${Date.now()}`;
-    setCounters((prev) => [...prev, { id: newId, name: `Custom Counter ${prev.length + 1}`, current: 0 }]);
+    const next = [...counters, { id: newId, name: `Custom Counter ${counters.length + 1}`, current: 0 }];
+    setCounters(next);
+    emitProjectUpdate(completedSteps, next, notes);
   };
 
   const removeCounter = (id: string) => {
-    setCounters((prev) => prev.filter((c) => c.id !== id));
+    const next = counters.filter((c) => c.id !== id);
+    setCounters(next);
+    emitProjectUpdate(completedSteps, next, notes);
   };
 
-  // Sync to parent/project manager
-  useEffect(() => {
-    if (onUpdateProject) {
-      const updatedProj: ActiveProject = {
-        id: activeProject?.id || `proj-${pattern.id || Date.now()}`,
-        title: pattern.title,
-        category: pattern.category,
-        patternId: pattern.id,
-        patternData: pattern,
-        currentSectionIndex: 0,
-        currentStepIndex: 0,
-        completedStepIds: completedSteps,
-        counters,
-        notes,
-        startedAt: activeProject?.startedAt || new Date().toISOString(),
-        lastWorkedOn: new Date().toISOString(),
-        status: completedSteps.length === totalStepsCount && totalStepsCount > 0 ? "Completed" : "In Progress",
-        hookUsed: pattern.hook,
-      };
-      onUpdateProject(updatedProj);
-    }
-  }, [completedSteps, counters, notes]);
+  const renameCounter = (id: string, newName: string) => {
+    const next = counters.map((item) => (item.id === id ? { ...item, name: newName } : item));
+    setCounters(next);
+    emitProjectUpdate(completedSteps, next, notes);
+  };
+
+  const handleNotesChange = (nextNotes: string) => {
+    setNotes(nextNotes);
+    emitProjectUpdate(completedSteps, counters, nextNotes);
+  };
 
   const handleCopyPattern = () => {
     const textContent = `${pattern.title}
@@ -264,6 +331,25 @@ ${pattern.sections
               <span>{copied ? "Copied!" : "Copy Pattern"}</span>
             </button>
 
+            {onOpenVoice && (
+              <button
+                onClick={onOpenVoice}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all shadow-2xs ${
+                  isVoiceActive
+                    ? "bg-emerald-600 hover:bg-emerald-700 text-white ring-2 ring-emerald-300/60"
+                    : "bg-slate-900 hover:bg-slate-800 text-white"
+                }`}
+                title="Talk hands-free to edit steps, update row counters, or add notes live"
+              >
+                {isVoiceActive ? (
+                  <Radio className="w-4 h-4 animate-pulse" />
+                ) : (
+                  <Mic className="w-4 h-4 text-amber-400" />
+                )}
+                <span>{isVoiceActive ? "Voice Live" : "Voice Edit"}</span>
+              </button>
+            )}
+
             <button
               onClick={() => setShowExportModal(true)}
               id="export-progress-pdf-btn"
@@ -285,8 +371,27 @@ ${pattern.sections
           </div>
         </div>
 
+      {/* Live Voice Edit Confirmation Banner */}
+      {lastVoiceEdit && (
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-emerald-50 border border-emerald-300 text-emerald-950 rounded-2xl text-xs shadow-2xs animate-in fade-in slide-in-from-top-2 duration-200">
+          <div className="flex items-center gap-2 font-semibold">
+            <Radio className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>Live Voice Change Applied:</span>
+            <span className="font-bold text-emerald-900">{lastVoiceEdit.summary}</span>
+          </div>
+          <span className="text-2xs text-emerald-700 font-mono shrink-0">Saved live</span>
+        </div>
+      )}
+
       {/* Pattern Header Card */}
-      <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xs relative overflow-hidden">
+      <div
+        id="header"
+        className={`bg-white border rounded-3xl p-6 sm:p-8 shadow-xs relative overflow-hidden transition-all ${
+          lastVoiceEdit?.target === "header"
+            ? "border-emerald-400 ring-4 ring-emerald-200/70"
+            : "border-slate-200"
+        }`}
+      >
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
             <div className="flex items-center gap-2 flex-wrap">
@@ -376,15 +481,20 @@ ${pattern.sections
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
           {counters.map((c) => (
-            <div key={c.id} className="bg-white/10 border border-white/15 rounded-2xl p-4 flex flex-col justify-between">
+            <div
+              key={c.id}
+              id={`counter-${c.id}`}
+              className={`bg-white/10 border rounded-2xl p-4 flex flex-col justify-between transition-all ${
+                lastVoiceEdit?.target === `counter-${c.id}`
+                  ? "border-amber-400 ring-2 ring-amber-400/70 bg-amber-500/15"
+                  : "border-white/15"
+              }`}
+            >
               <div className="flex items-center justify-between mb-2">
                 <input
                   type="text"
                   value={c.name}
-                  onChange={(e) => {
-                    const newName = e.target.value;
-                    setCounters((prev) => prev.map((item) => (item.id === c.id ? { ...item, name: newName } : item)));
-                  }}
+                  onChange={(e) => renameCounter(c.id, e.target.value)}
                   className="bg-transparent text-xs font-bold text-amber-300 focus:outline-none border-b border-transparent focus:border-amber-400"
                 />
                 {counters.length > 1 && (
@@ -435,7 +545,14 @@ ${pattern.sections
 
       {/* Materials & Notions Checklist + Designer Notes */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-xs">
+        <div
+          id="materials"
+          className={`bg-white border rounded-3xl p-5 sm:p-6 shadow-xs transition-all ${
+            lastVoiceEdit?.target === "materials" || lastVoiceEdit?.target === "notions"
+              ? "border-emerald-400 ring-4 ring-emerald-200/70"
+              : "border-slate-200"
+          }`}
+        >
           <h3 className="font-bold text-slate-900 text-base mb-3 flex items-center gap-2">
             <span>🧶</span> Required Materials & Yarn
           </h3>
@@ -525,8 +642,13 @@ ${pattern.sections
           return (
             <div
               key={secIdx}
+              id={`section-${secIdx}`}
               className={`bg-white border rounded-3xl p-5 sm:p-6 shadow-xs transition-all ${
-                isSectionComplete ? "border-emerald-300 bg-emerald-50/20" : "border-slate-200"
+                lastVoiceEdit?.target === `section-${secIdx}`
+                  ? "border-emerald-400 ring-4 ring-emerald-200/70"
+                  : isSectionComplete
+                  ? "border-emerald-300 bg-emerald-50/20"
+                  : "border-slate-200"
               }`}
             >
               <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
@@ -546,13 +668,16 @@ ${pattern.sections
                 {section.steps.map((step, stepIdx) => {
                   const stepId = `${secIdx}-${stepIdx}`;
                   const isChecked = completedSteps.includes(stepId);
+                  const isVoiceHighlighted = lastVoiceEdit?.target === `step-${stepId}`;
 
                   return (
                     <div
                       key={stepIdx}
                       id={`step-${stepId}`}
                       className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition-all ${
-                        isChecked
+                        isVoiceHighlighted
+                          ? "bg-emerald-50/70 border-emerald-400 ring-2 ring-emerald-300/70"
+                          : isChecked
                           ? "bg-slate-50/80 border-slate-200 opacity-60"
                           : "bg-white border-slate-200/80 hover:border-amber-300 hover:bg-amber-50/20"
                       }`}
@@ -636,14 +761,21 @@ ${pattern.sections
       )}
 
       {/* Scratchpad Project Notes */}
-      <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-xs space-y-3">
+      <div
+        id="notes"
+        className={`bg-white border rounded-3xl p-6 shadow-xs space-y-3 transition-all ${
+          lastVoiceEdit?.target === "notes"
+            ? "border-emerald-400 ring-4 ring-emerald-200/70"
+            : "border-slate-200"
+        }`}
+      >
         <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
           <span>📝</span> My Project Scratchpad & Measurements
         </h3>
         <textarea
           rows={3}
           value={notes}
-          onChange={(e) => setNotes(e.target.value)}
+          onChange={(e) => handleNotesChange(e.target.value)}
           placeholder="Record notes here (e.g., 'Using 4.5mm hook instead of 5.0mm', 'Started sleeve on Oct 12', 'Yarn lot #402'). Saved automatically."
           className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white resize-y"
         />
