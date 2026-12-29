@@ -532,6 +532,7 @@ export const SAMPLE_PATTERNS: CrochetPattern[] = [
     estimatedTime: "5 - 7 hours",
     finishedSize: "36 cm x 36 cm (14 x 14 in) excluding straps",
     terminology: "US",
+    image: "/images/patterns/sunflower-granny-tote.jpg",
     materials: [
       "100g Worsted Cotton in Cream (Background & Straps)",
       "50g Worsted Cotton in Chocolate Brown (Sunflower Center)",
@@ -619,6 +620,7 @@ export const SAMPLE_PATTERNS: CrochetPattern[] = [
     estimatedTime: "2 - 3 hours",
     finishedSize: "14 cm (5.5 in) tall including ears",
     terminology: "US",
+    image: "/images/patterns/pocket-bunny-amigurumi.jpg",
     materials: [
       "40g Worsted or DK yarn in Soft Oat / White",
       "Scrap pink yarn for embroidered nose",
@@ -694,6 +696,7 @@ export const SAMPLE_PATTERNS: CrochetPattern[] = [
     estimatedTime: "2.5 - 4 hours",
     finishedSize: "Fits adult head 53-58 cm (21-23 in) circumference",
     terminology: "US",
+    image: "/images/patterns/cozy-ribbed-cloud-beanie.jpg",
     materials: [
       "100g - 120g Bulky (Weight 5) or 2 strands of DK yarn held together in Heather Charcoal",
     ],
@@ -744,6 +747,7 @@ export const SAMPLE_PATTERNS: CrochetPattern[] = [
     estimatedTime: "12 - 18 hours",
     finishedSize: "100 cm x 125 cm (40 x 50 in) lapghan size",
     terminology: "US",
+    image: "/images/patterns/waffle-throw-blanket.jpg",
     materials: [
       "600g - 750g Worsted weight acrylic or superwash wool blend (e.g. Oatmeal or Sage)",
     ],
@@ -799,6 +803,7 @@ export const SAMPLE_PATTERNS: CrochetPattern[] = [
     estimatedTime: "1 - 1.5 hours",
     finishedSize: "Holds 10-15 cm (4-6 in) diameter pot; hangs approx 65 cm long",
     terminology: "US",
+    image: "/images/patterns/botanical-plant-hanger.jpg",
     materials: ["75g 100% Cotton Worsted or Macrame Cord 3mm in Natural Ecru", "1 wooden ring (5cm diameter)"],
     hook: "4.5 mm (US 7) or 5.0 mm (H-8)",
     notions: ["Tapestry needle", "Scissors"],
@@ -838,6 +843,7 @@ export const SAMPLE_PATTERNS: CrochetPattern[] = [
     estimatedTime: "25 - 35 minutes",
     finishedSize: "Standard fluffy hair scrunchie",
     terminology: "US",
+    image: "/images/patterns/velvet-ribbon-scrunchie.jpg",
     materials: ["20g Chenille / Velvet yarn in Dusty Rose or Emerald", "1 seamless elastic hair tie (approx 5cm diameter)"],
     hook: "5.0 mm (H-8) or 5.5 mm (I-9)",
     notions: ["Tapestry needle", "Scissors"],
@@ -861,6 +867,27 @@ export const SAMPLE_PATTERNS: CrochetPattern[] = [
     proTips: ["Crowding 3 dc in every stitch forces the fabric to fold naturally into rich wavy ruffles."],
   },
 ];
+
+const CATEGORY_FALLBACK_IMAGES: Record<string, string> = {
+  Amigurumi: "/images/patterns/pocket-bunny-amigurumi.jpg",
+  Wearables: "/images/patterns/cozy-ribbed-cloud-beanie.jpg",
+  Blankets: "/images/patterns/waffle-throw-blanket.jpg",
+  Accessories: "/images/patterns/sunflower-granny-tote.jpg",
+  "Granny Squares": "/images/patterns/sunflower-granny-tote.jpg",
+  "Home Decor": "/images/patterns/botanical-plant-hanger.jpg",
+  "Quick Gifts": "/images/patterns/velvet-ribbon-scrunchie.jpg",
+};
+
+export function getPatternPreviewImage(pattern?: { id?: string; image?: string; category?: string } | null): string | undefined {
+  if (!pattern) return undefined;
+  if (pattern.image) return pattern.image;
+  const sampleMatch = SAMPLE_PATTERNS.find((p) => p.id === pattern.id);
+  if (sampleMatch?.image) return sampleMatch.image;
+  if (pattern.category && CATEGORY_FALLBACK_IMAGES[pattern.category]) {
+    return CATEGORY_FALLBACK_IMAGES[pattern.category];
+  }
+  return "/images/patterns/sunflower-granny-tote.jpg";
+}
 
 export const CROCHET_FAQS = [
   {

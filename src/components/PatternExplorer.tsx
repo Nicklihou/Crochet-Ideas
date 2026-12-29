@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Search, Sparkles, Filter, Clock, Scissors, ChevronRight, Bookmark, Tag, Globe, ExternalLink, Loader2 } from "lucide-react";
-import { SAMPLE_PATTERNS } from "../data/crochetKnowledge";
+import { SAMPLE_PATTERNS, getPatternPreviewImage } from "../data/crochetKnowledge";
 import { CrochetPattern, TerminologyType, SkillLevel, GroundedSearchResult } from "../types";
 
 interface Props {
@@ -38,9 +38,10 @@ export const PatternExplorer: React.FC<Props> = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ query: q, terminology }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        throw new Error(data.error || "Failed to search web.");
+        setWebError(data.error || "Failed to search web.");
+        return;
       }
       setWebResult({
         query: data.query,
@@ -48,7 +49,7 @@ export const PatternExplorer: React.FC<Props> = ({
         sources: data.sources || [],
       });
     } catch (err: any) {
-      setWebError(err.message || "Unable to complete Google Search lookup.");
+      setWebError(err?.message || "Unable to complete Google Search lookup.");
     } finally {
       setWebLoading(false);
     }
@@ -253,78 +254,95 @@ export const PatternExplorer: React.FC<Props> = ({
 
       {/* Pattern Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredPatterns.map((pattern) => (
-          <div
-            key={pattern.id}
-            id={`pattern-card-${pattern.id}`}
-            onClick={() => onSelectPattern(pattern)}
-            className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-xs hover:shadow-md hover:border-amber-300 transition-all flex flex-col justify-between cursor-pointer group"
-          >
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <span className="text-xs font-bold px-2.5 py-1 bg-amber-100/80 text-amber-900 rounded-lg">
-                  {pattern.category}
-                </span>
+        {filteredPatterns.map((pattern) => {
+          const previewImage = getPatternPreviewImage(pattern);
+          return (
+            <div
+              key={pattern.id}
+              id={`pattern-card-${pattern.id}`}
+              onClick={() => onSelectPattern(pattern)}
+              className="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-xs hover:shadow-md hover:border-amber-300 transition-all flex flex-col justify-between cursor-pointer group"
+            >
+              <div>
+                {/* Finished Pattern Preview Photo */}
+                {previewImage && (
+                  <div className="aspect-[4/3] w-full bg-[#F7F3EC] overflow-hidden border-b border-slate-100">
+                    <img
+                      src={previewImage}
+                      alt={pattern.title}
+                      loading="lazy"
+                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                  </div>
+                )}
 
-                <div className="flex items-center gap-1.5">
-                  {pattern.isCustomAi && (
-                    <span className="text-xs font-bold px-2 py-0.5 bg-purple-100 text-purple-800 rounded-md flex items-center gap-1">
-                      <Sparkles className="w-3 h-3" /> AI
+                <div className="p-5 sm:p-6 pb-4">
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <span className="text-xs font-bold px-2.5 py-1 bg-amber-100/80 text-amber-900 rounded-lg">
+                      {pattern.category}
                     </span>
+
+                    <div className="flex items-center gap-1.5">
+                      {pattern.isCustomAi && (
+                        <span className="text-xs font-bold px-2 py-0.5 bg-purple-100 text-purple-800 rounded-md flex items-center gap-1">
+                          <Sparkles className="w-3 h-3" /> AI
+                        </span>
+                      )}
+                      <span
+                        className={`text-xs font-bold px-2.5 py-1 rounded-lg ${
+                          pattern.difficulty === "Beginner"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : pattern.difficulty === "Easy"
+                            ? "bg-blue-100 text-blue-800"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {pattern.difficulty}
+                      </span>
+                    </div>
+                  </div>
+
+                  <h3 className="font-bold text-slate-900 text-lg group-hover:text-amber-800 transition-colors leading-snug">
+                    {pattern.title}
+                  </h3>
+                  {pattern.subtitle && (
+                    <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
+                      {pattern.subtitle}
+                    </p>
                   )}
-                  <span
-                    className={`text-xs font-bold px-2.5 py-1 rounded-lg ${
-                      pattern.difficulty === "Beginner"
-                        ? "bg-emerald-100 text-emerald-800"
-                        : pattern.difficulty === "Easy"
-                        ? "bg-blue-100 text-blue-800"
-                        : "bg-amber-100 text-amber-800"
-                    }`}
-                  >
-                    {pattern.difficulty}
-                  </span>
+
+                  {/* Specs */}
+                  <div className="grid grid-cols-2 gap-2 my-4 p-3 bg-slate-50 rounded-2xl text-xs text-slate-600 border border-slate-100">
+                    <div className="flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="truncate">{pattern.estimatedTime}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Scissors className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="font-semibold text-slate-800 truncate">{pattern.hook}</span>
+                    </div>
+                  </div>
+
+                  {/* Materials sample */}
+                  <div className="text-xs text-slate-500 line-clamp-2">
+                    <span className="font-semibold text-slate-700">Yarn:</span> {pattern.materials.join(", ")}
+                  </div>
                 </div>
               </div>
 
-              <h3 className="font-bold text-slate-900 text-lg group-hover:text-amber-800 transition-colors leading-snug">
-                {pattern.title}
-              </h3>
-              {pattern.subtitle && (
-                <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
-                  {pattern.subtitle}
-                </p>
-              )}
-
-              {/* Specs pill */}
-              <div className="grid grid-cols-2 gap-2 my-4 p-3 bg-slate-50 rounded-2xl text-xs text-slate-600 border border-slate-100">
-                <div className="flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-slate-400" />
-                  <span>{pattern.estimatedTime}</span>
+              {/* Start project button */}
+              <div className="px-5 sm:px-6 pb-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-amber-700 group-hover:text-amber-800">
+                <span className="flex items-center gap-1 tabular-nums">
+                  <span>{pattern.sections.reduce((acc, s) => acc + s.steps.length, 0)} Step Instructions</span>
+                </span>
+                <div className="flex items-center gap-1 text-xs bg-amber-50 group-hover:bg-amber-100 px-3 py-1.5 rounded-xl transition-colors whitespace-nowrap">
+                  <span>Start Interactive</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <Scissors className="w-3.5 h-3.5 text-slate-400" />
-                  <span className="font-semibold text-slate-800 truncate">{pattern.hook}</span>
-                </div>
-              </div>
-
-              {/* Materials sample */}
-              <div className="text-xs text-slate-500 line-clamp-2 mb-4">
-                <span className="font-semibold text-slate-700">Yarn:</span> {pattern.materials.join(", ")}
               </div>
             </div>
-
-            {/* Start project button */}
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-amber-700 group-hover:text-amber-800">
-              <span className="flex items-center gap-1">
-                <span>{pattern.sections.reduce((acc, s) => acc + s.steps.length, 0)} Step Instructions</span>
-              </span>
-              <div className="flex items-center gap-1 text-xs bg-amber-50 group-hover:bg-amber-100 px-3 py-1.5 rounded-xl transition-colors">
-                <span>Start Interactive</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </div>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {filteredPatterns.length === 0 && (

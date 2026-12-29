@@ -52,9 +52,10 @@ export const AiPatternGenerator: React.FC<Props> = ({
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        throw new Error(data.error || "Failed to generate pattern.");
+        setError(data.error || "Failed to generate pattern.");
+        return;
       }
 
       const patternWithMeta: CrochetPattern = {
@@ -69,8 +70,7 @@ export const AiPatternGenerator: React.FC<Props> = ({
       setGeneratedPattern(patternWithMeta);
       onPatternGenerated(patternWithMeta);
     } catch (err: any) {
-      console.error(err);
-      setError(err.message || "Something went wrong while generating your pattern.");
+      setError(err?.message || "Something went wrong while generating your pattern.");
     } finally {
       setLoading(false);
     }

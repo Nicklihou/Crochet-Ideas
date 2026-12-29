@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   CheckCircle2,
   Circle,
@@ -24,8 +24,15 @@ import {
   SlidersHorizontal,
   Mic,
   Radio,
+  Grid2X2,
+  ListChecks,
+  Columns2,
+  Camera,
 } from "lucide-react";
 import { CrochetPattern, ActiveProject, RowCounterState, TerminologyType } from "../types";
+import { getPatternPreviewImage } from "../data/crochetKnowledge";
+import { parseSectionToChart } from "../utils/crochetChartParser";
+import { CrochetSymbolChart } from "./CrochetSymbolChart";
 
 interface Props {
   pattern: CrochetPattern;
@@ -68,10 +75,16 @@ export const InteractivePatternTracker: React.FC<Props> = ({
     includeNotes: true,
     includeSteps: true,
     stepsFilter: "all" as "all" | "remaining",
+    includeSymbolChart: true,
     includeDesignerNotes: true,
     includeAbbreviations: true,
     includeAssembly: true,
   });
+
+  // Visual Symbol Chart view state
+  const [instructionsViewMode, setInstructionsViewMode] = useState<"steps" | "chart" | "split">("split");
+  const [activeChartSectionIdx, setActiveChartSectionIdx] = useState<number>(0);
+  const [chartLayoutOverride, setChartLayoutOverride] = useState<"auto" | "round" | "flat">("auto");
 
   // Completed steps tracking (format: `secIndex-stepIndex`)
   const [completedSteps, setCompletedSteps] = useState<string[]>(() => {
@@ -91,6 +104,18 @@ export const InteractivePatternTracker: React.FC<Props> = ({
   const [checkedMaterials, setCheckedMaterials] = useState<number[]>([]);
   const [copied, setCopied] = useState(false);
   const [showCelebration, setShowCelebration] = useState(false);
+  const [customImage, setCustomImage] = useState<string | undefined>(
+    activeProject?.patternData?.image || pattern.image
+  );
+
+  useEffect(() => {
+    setCustomImage(activeProject?.patternData?.image || pattern.image);
+  }, [activeProject?.patternData?.image, pattern.image, pattern.id]);
+
+  const previewPhotoUrl = getPatternPreviewImage({
+    ...pattern,
+    image: customImage || pattern.image,
+  });
 
   // Sync reactive open-export trigger (e.g. from Live Voice)
   useEffect(() => {
@@ -115,6 +140,31 @@ export const InteractivePatternTracker: React.FC<Props> = ({
       setNotes("");
     }
   }, [activeProject, pattern.id]);
+
+  // Keep activeChartSectionIdx in bounds when switching patterns or when voice edits sections
+  useEffect(() => {
+    setActiveChartSectionIdx(0);
+    setChartLayoutOverride("auto");
+  }, [pattern.id]);
+
+  const safeChartSectionIdx = Math.min(
+    activeChartSectionIdx,
+    Math.max(0, pattern.sections.length - 1)
+  );
+
+  // Live parsed symbol chart for the selected pattern section (reacts to US/UK switch & live voice edits)
+  const activeSectionChart = useMemo(() => {
+    const sec = pattern.sections[safeChartSectionIdx];
+    if (!sec) return null;
+    return parseSectionToChart(sec, terminology, safeChartSectionIdx, chartLayoutOverride);
+  }, [pattern.sections, safeChartSectionIdx, terminology, chartLayoutOverride]);
+
+  const voiceHighlightedStepId = useMemo(() => {
+    if (lastVoiceEdit?.target?.startsWith("step-")) {
+      return lastVoiceEdit.target.replace("step-", "");
+    }
+    return null;
+  }, [lastVoiceEdit?.target]);
 
   // Scroll smoothly to any step/section edited live by Voice
   useEffect(() => {
@@ -185,15 +235,17 @@ export const InteractivePatternTracker: React.FC<Props> = ({
   const emitProjectUpdate = (
     nextCompleted: string[],
     nextCounters: RowCounterState[],
-    nextNotes: string
+    nextNotes: string,
+    overrideImage?: string
   ) => {
     if (!onUpdateProject) return;
+    const effectiveImage = overrideImage !== undefined ? overrideImage : customImage;
     const updatedProj: ActiveProject = {
       id: activeProject?.id || `proj-${pattern.id || Date.now()}`,
       title: pattern.title,
       category: pattern.category,
       patternId: pattern.id,
-      patternData: pattern,
+      patternData: effectiveImage ? { ...pattern, image: effectiveImage } : pattern,
       currentSectionIndex: 0,
       currentStepIndex: 0,
       completedStepIds: nextCompleted,
@@ -208,6 +260,19 @@ export const InteractivePatternTracker: React.FC<Props> = ({
       hookUsed: pattern.hook,
     };
     onUpdateProject(updatedProj);
+  };
+
+  const handleUploadProjectPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setCustomImage(reader.result);
+        emitProjectUpdate(completedSteps, counters, notes, reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   // Toggle step completion
@@ -392,39 +457,64 @@ ${pattern.sections
             : "border-slate-200"
         }`}
       >
-        <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
-          <div className="space-y-2 max-w-2xl">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-bold px-2.5 py-1 bg-amber-100 text-amber-900 rounded-lg">
-                {pattern.category}
-              </span>
-              <span
-                className={`text-xs font-bold px-2.5 py-1 rounded-lg ${
-                  pattern.difficulty === "Beginner"
-                    ? "bg-emerald-100 text-emerald-800"
-                    : pattern.difficulty === "Easy"
-                    ? "bg-blue-100 text-blue-800"
-                    : "bg-amber-100 text-amber-800"
-                }`}
-              >
-                {pattern.difficulty}
-              </span>
-              <span className="text-xs font-medium px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg">
-                ⏱️ {pattern.estimatedTime}
-              </span>
-              <span className="text-xs font-mono font-bold px-2.5 py-1 bg-purple-100 text-purple-800 rounded-lg">
-                {terminology} Terminology
-              </span>
-            </div>
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
+          <div className="flex flex-col sm:flex-row items-start gap-5 flex-1 min-w-0">
+            {/* Finished Pattern Preview Photo */}
+            {previewPhotoUrl && (
+              <div className="w-full sm:w-44 md:w-48 shrink-0 space-y-2">
+                <div className="aspect-[4/3] w-full rounded-2xl overflow-hidden border border-slate-200 bg-[#F7F3EC] shadow-2xs">
+                  <img
+                    src={previewPhotoUrl}
+                    alt={pattern.title}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <label className="inline-flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded-xl bg-slate-50 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-2xs font-semibold text-slate-600 hover:text-amber-900 cursor-pointer transition-colors">
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>{customImage && customImage !== pattern.image ? "Change My Photo" : "Upload My WIP Photo"}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleUploadProjectPhoto}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            )}
 
-            <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-              {pattern.title}
-            </h1>
-            {pattern.subtitle && <p className="text-sm sm:text-base text-slate-600">{pattern.subtitle}</p>}
+            <div className="space-y-2 flex-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-bold px-2.5 py-1 bg-amber-100 text-amber-900 rounded-lg">
+                  {pattern.category}
+                </span>
+                <span
+                  className={`text-xs font-bold px-2.5 py-1 rounded-lg ${
+                    pattern.difficulty === "Beginner"
+                      ? "bg-emerald-100 text-emerald-800"
+                      : pattern.difficulty === "Easy"
+                      ? "bg-blue-100 text-blue-800"
+                      : "bg-amber-100 text-amber-800"
+                  }`}
+                >
+                  {pattern.difficulty}
+                </span>
+                <span className="text-xs font-medium px-2.5 py-1 bg-slate-100 text-slate-700 rounded-lg">
+                  ⏱️ {pattern.estimatedTime}
+                </span>
+                <span className="text-xs font-mono font-bold px-2.5 py-1 bg-purple-100 text-purple-800 rounded-lg">
+                  {terminology} Terminology
+                </span>
+              </div>
+
+              <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+                {pattern.title}
+              </h1>
+              {pattern.subtitle && <p className="text-sm sm:text-base text-slate-600">{pattern.subtitle}</p>}
+            </div>
           </div>
 
-          {/* Quick specs pill */}
-          <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 min-w-[240px] text-xs space-y-2 text-slate-700">
+          {/* Quick specs */}
+          <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 lg:w-60 shrink-0 text-xs space-y-2 text-slate-700">
             <div>
               <span className="text-slate-400 font-medium block">Crochet Hook:</span>
               <span className="font-bold text-slate-900 text-sm">{pattern.hook}</span>
@@ -627,14 +717,104 @@ ${pattern.sections
         </div>
       </div>
 
-      {/* Interactive Step-by-Step Sections */}
-      <div className="space-y-6">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-bold text-slate-900">Pattern Instructions</h2>
-          <span className="text-xs text-slate-500">Click any step to mark as done</span>
+      {/* Interactive Step-by-Step Sections & Visual Symbol Chart */}
+      <div className="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900">Pattern Instructions & Symbol Diagram</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Click any step or chart row/round to mark it complete · Syncs live with voice edits
+            </p>
+          </div>
+
+          {/* View Mode Segmented Control */}
+          <div className="inline-flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1 text-xs self-start sm:self-auto">
+            <button
+              id="view-mode-steps"
+              type="button"
+              onClick={() => setInstructionsViewMode("steps")}
+              className={`px-3 py-1.5 rounded-lg font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                instructionsViewMode === "steps"
+                  ? "bg-white text-slate-900 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <ListChecks className="w-3.5 h-3.5" />
+              <span>Written Steps</span>
+            </button>
+            <button
+              id="view-mode-split"
+              type="button"
+              onClick={() => setInstructionsViewMode("split")}
+              className={`px-3 py-1.5 rounded-lg font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                instructionsViewMode === "split"
+                  ? "bg-white text-amber-900 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Columns2 className="w-3.5 h-3.5" />
+              <span>Chart + Steps</span>
+            </button>
+            <button
+              id="view-mode-chart"
+              type="button"
+              onClick={() => setInstructionsViewMode("chart")}
+              className={`px-3 py-1.5 rounded-lg font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                instructionsViewMode === "chart"
+                  ? "bg-amber-600 text-white shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Grid2X2 className="w-3.5 h-3.5" />
+              <span>Symbol Chart</span>
+            </button>
+          </div>
         </div>
 
-        {pattern.sections.map((section, secIdx) => {
+        {/* Visual Symbol Chart Panel (shown in 'chart' or 'split' mode) */}
+        {(instructionsViewMode === "chart" || instructionsViewMode === "split") && activeSectionChart && (
+          <div className="space-y-3" id="pattern-symbol-chart-panel">
+            {pattern.sections.length > 1 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider mr-1 whitespace-nowrap">
+                  Chart Section:
+                </span>
+                {pattern.sections.map((sec, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      setActiveChartSectionIdx(idx);
+                      setChartLayoutOverride("auto");
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
+                      safeChartSectionIdx === idx
+                        ? "bg-amber-600 text-white border-amber-600"
+                        : "bg-white text-slate-700 border-slate-200 hover:border-amber-300 hover:bg-amber-50/50"
+                    }`}
+                  >
+                    {idx + 1}. {sec.sectionName}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <CrochetSymbolChart
+              chart={activeSectionChart}
+              terminology={terminology}
+              completedSteps={completedSteps}
+              onToggleStep={toggleStep}
+              highlightedStepId={voiceHighlightedStepId}
+              layoutOverride={chartLayoutOverride}
+              onChangeLayoutOverride={setChartLayoutOverride}
+              compact={instructionsViewMode === "split"}
+            />
+          </div>
+        )}
+
+        {/* Written Step-by-Step Sections (shown in 'steps' or 'split' mode) */}
+        {(instructionsViewMode === "steps" || instructionsViewMode === "split") &&
+          pattern.sections.map((section, secIdx) => {
           const sectionStepIds = section.steps.map((_, stepIdx) => `${secIdx}-${stepIdx}`);
           const sectionCompletedCount = sectionStepIds.filter((id) => completedSteps.includes(id)).length;
           const isSectionComplete = sectionCompletedCount === section.steps.length;
@@ -651,17 +831,42 @@ ${pattern.sections
                   : "border-slate-200"
               }`}
             >
-              <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3">
+              <div className="flex items-center justify-between flex-wrap gap-2 mb-4 border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2">
-                  <span className="w-7 h-7 rounded-lg bg-amber-100 text-amber-900 font-bold text-xs flex items-center justify-center">
+                  <span className="w-7 h-7 rounded-lg bg-amber-100 text-amber-900 font-bold text-xs flex items-center justify-center tabular-nums">
                     {secIdx + 1}
                   </span>
                   <h3 className="font-bold text-slate-900 text-base sm:text-lg">{section.sectionName}</h3>
                 </div>
 
-                <span className="text-xs font-semibold px-2.5 py-1 bg-slate-100 text-slate-700 rounded-full">
-                  {sectionCompletedCount}/{section.steps.length} Complete
-                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveChartSectionIdx(secIdx);
+                      setChartLayoutOverride("auto");
+                      if (instructionsViewMode === "steps") {
+                        setInstructionsViewMode("split");
+                      }
+                      const chartEl = document.getElementById("pattern-symbol-chart-panel");
+                      if (chartEl) {
+                        chartEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg border transition-colors whitespace-nowrap ${
+                      safeChartSectionIdx === secIdx && instructionsViewMode !== "steps"
+                        ? "bg-amber-50 border-amber-300 text-amber-900"
+                        : "bg-white border-slate-200 text-slate-600 hover:border-amber-300 hover:text-amber-800"
+                    }`}
+                  >
+                    <Grid2X2 className="w-3.5 h-3.5" />
+                    <span>Chart Section</span>
+                  </button>
+
+                  <span className="text-xs font-semibold text-slate-600 tabular-nums whitespace-nowrap">
+                    {sectionCompletedCount}/{section.steps.length} Complete
+                  </span>
+                </div>
               </div>
 
               <div className="space-y-2.5">
@@ -919,6 +1124,18 @@ ${pattern.sections
               </div>
 
               <label className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer text-xs">
+                <span className="font-medium text-slate-800">Visual CYC Stitch Symbol Chart Diagram</span>
+                <input
+                  type="checkbox"
+                  checked={exportOptions.includeSymbolChart}
+                  onChange={(e) =>
+                    setExportOptions({ ...exportOptions, includeSymbolChart: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-amber-600 rounded"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer text-xs">
                 <span className="font-medium text-slate-800">Designer Tips & Terminology Abbreviations</span>
                 <input
                   type="checkbox"
@@ -972,17 +1189,26 @@ ${pattern.sections
     {/* DEDICATED PRINTABLE DOCUMENT (Exclusively visible in browser print / Save-as-PDF preview) */}
     <div className="hidden print:block text-slate-900 bg-white p-2 text-xs">
       {/* Document Header */}
-      <div className="border-b-2 border-slate-900 pb-3 mb-4 flex items-start justify-between">
-        <div>
-          <div className="text-2xs uppercase tracking-widest font-black text-amber-800">
-            Crochet Haven • Project Progress Report
-          </div>
-          <h1 className="text-2xl font-black text-slate-950 mt-1 tracking-tight">
-            {pattern.title}
-          </h1>
-          {pattern.subtitle && (
-            <p className="text-xs text-slate-600 mt-0.5">{pattern.subtitle}</p>
+      <div className="border-b-2 border-slate-900 pb-3 mb-4 flex items-start justify-between gap-4">
+        <div className="flex items-start gap-3">
+          {previewPhotoUrl && (
+            <img
+              src={previewPhotoUrl}
+              alt={pattern.title}
+              className="w-20 h-16 object-cover rounded-lg border border-slate-300 shrink-0"
+            />
           )}
+          <div>
+            <div className="text-2xs uppercase tracking-widest font-black text-amber-800">
+              Crochet Haven • Project Progress Report
+            </div>
+            <h1 className="text-2xl font-black text-slate-950 mt-1 tracking-tight">
+              {pattern.title}
+            </h1>
+            {pattern.subtitle && (
+              <p className="text-xs text-slate-600 mt-0.5">{pattern.subtitle}</p>
+            )}
+          </div>
         </div>
         <div className="text-right text-xs text-slate-600">
           <div className="font-bold text-slate-900">
@@ -1126,6 +1352,21 @@ ${pattern.sections
               </span>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Printable Visual CYC Symbol Chart */}
+      {exportOptions.includeSymbolChart && activeSectionChart && (
+        <div className="mb-4 print-avoid-break">
+          <h2 className="text-xs font-black uppercase tracking-wider text-slate-800 border-b border-slate-300 pb-1 mb-2">
+            Visual CYC Stitch Symbol Chart — {activeSectionChart.title}
+          </h2>
+          <CrochetSymbolChart
+            chart={activeSectionChart}
+            terminology={terminology}
+            completedSteps={completedSteps}
+            printMode
+          />
         </div>
       )}
 

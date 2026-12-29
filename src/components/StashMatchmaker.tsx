@@ -46,15 +46,15 @@ export const StashMatchmaker: React.FC<Props> = ({
         }),
       });
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Failed to analyze stash.");
+        setError(json.error || "Failed to analyze stash.");
+        return;
       }
 
       setResult(json.data);
     } catch (err: any) {
-      console.error(err);
-      setError(err.message || "Something went wrong analyzing your yarn stash.");
+      setError(err?.message || "Something went wrong analyzing your yarn stash.");
     } finally {
       setLoading(false);
     }
@@ -62,6 +62,7 @@ export const StashMatchmaker: React.FC<Props> = ({
 
   const handleGenerateFullPatternForIdea = async (idea: StashIdea) => {
     setPatternLoadingId(idea.id);
+    setError(null);
     try {
       const res = await fetch("/api/generate-pattern", {
         method: "POST",
@@ -75,9 +76,10 @@ export const StashMatchmaker: React.FC<Props> = ({
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        throw new Error(data.error || "Failed to generate pattern.");
+        setError(data.error || "Failed to generate pattern.");
+        return;
       }
 
       const pattern: CrochetPattern = {
@@ -92,8 +94,7 @@ export const StashMatchmaker: React.FC<Props> = ({
       onSavePattern(pattern);
       onOpenPattern(pattern);
     } catch (err: any) {
-      console.error(err);
-      alert(err.message || "Failed to generate full pattern.");
+      setError(err?.message || "Failed to generate full pattern.");
     } finally {
       setPatternLoadingId(null);
     }

@@ -21,12 +21,14 @@ app.use(express.json({ limit: "10mb" }));
 
 // Module-scope Gemini clients (shared `ai` + dedicated `liveAi` on v1beta for Live API)
 let sharedAi: GoogleGenAI | null = null;
+let sharedAiKey: string | null = null;
 let sharedLiveAi: GoogleGenAI | null = null;
+let sharedLiveAiKey: string | null = null;
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return null;
-  if (!sharedAi) {
+  if (!sharedAi || sharedAiKey !== apiKey) {
     sharedAi = new GoogleGenAI({
       apiKey,
       httpOptions: {
@@ -35,6 +37,7 @@ function getGeminiClient(): GoogleGenAI | null {
         },
       },
     });
+    sharedAiKey = apiKey;
   }
   return sharedAi;
 }
@@ -42,7 +45,7 @@ function getGeminiClient(): GoogleGenAI | null {
 function getLiveGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return null;
-  if (!sharedLiveAi) {
+  if (!sharedLiveAi || sharedLiveAiKey !== apiKey) {
     sharedLiveAi = new GoogleGenAI({
       apiKey,
       apiVersion: "v1beta",
@@ -52,8 +55,91 @@ function getLiveGeminiClient(): GoogleGenAI | null {
         },
       },
     });
+    sharedLiveAiKey = apiKey;
   }
   return sharedLiveAi;
+}
+
+// Helper: turn raw Gemini SDK / Interactions API errors into clean, actionable messages
+function formatGeminiApiError(error: any, fallback = "Failed to complete AI request."): { status: number; message: string } {
+  const rawStatus = Number(error?.statusCode || error?.status || 0);
+  const rawBody = typeof error?.body === "string" ? error.body : JSON.stringify(error?.body || "");
+  const rawMsg = String(error?.message || error?.reason || "");
+  const combined = `${rawMsg} ${rawBody}`;
+
+  if (
+    rawStatus === 401 ||
+    rawStatus === 403 ||
+    error?.code === 1008 ||
+    /UNAUTHENTICATED|PERMISSION_DENIED|API_KEY_INVALID|ACCESS_TOKEN_TYPE_UNSUPPORTED|API key not valid/i.test(combined)
+  ) {
+    return {
+      status: rawStatus === 403 ? 403 : 401,
+      message:
+        "Your Gemini API key is invalid or unauthorized. Please check or select a valid API key in the Settings > Secrets panel and try again.",
+    };
+  }
+
+  if (rawStatus === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(combined)) {
+    return {
+      status: 429,
+      message:
+        "Gemini API quota or rate limit was reached. Please wait a moment or select a billing-enabled API key in Settings > Secrets.",
+    };
+  }
+
+  if (rawStatus === 503 || /GEMINI_API_KEY is not configured/i.test(combined)) {
+    return {
+      status: 503,
+      message: "GEMINI_API_KEY is not configured. Please select an API key in Settings > Secrets.",
+    };
+  }
+
+  // Try to extract clean message from JSON body if present
+  try {
+    const parsed = JSON.parse(rawBody);
+    const errObj = Array.isArray(parsed) ? parsed[0]?.error : parsed?.error;
+    if (errObj?.message) {
+      return {
+        status: rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500,
+        message: errObj.message,
+      };
+    }
+  } catch {
+    // ignore JSON parse failure
+  }
+
+  // Strip noisy httpMeta wrapper if present
+  const cleaned = rawMsg.replace(/\s*\{\s*"httpMeta"[\s\S]*$/i, "").trim();
+  return {
+    status: rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500,
+    message: cleaned || fallback,
+  };
+}
+
+// Helper: exponential backoff retry for transient upstream errors (401 proxy refresh, 429, 503)
+async function callWithRetry<T>(fn: (attempt: number) => Promise<T>, maxRetries = 2): Promise<T> {
+  let lastError: any;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn(attempt);
+    } catch (err: any) {
+      lastError = err;
+      const status = Number(err?.statusCode || err?.status || 0);
+      const isTransient = status === 429 || status === 503 || status === 500 || (status === 401 && attempt === 0);
+      if (!isTransient || attempt === maxRetries) {
+        throw err;
+      }
+      if (status === 401) {
+        // Reset cached client in case the API key / proxy credentials just refreshed
+        sharedAi = null;
+        sharedAiKey = null;
+      }
+      const delayMs = 600 * Math.pow(2, attempt);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  throw lastError;
 }
 
 // Helper: safely extract JSON object from model output text
@@ -105,12 +191,17 @@ async function runGroundedCrochetSearch(
     throw new Error("GEMINI_API_KEY is not configured.");
   }
 
-  const interaction = await ai.interactions.create({
-    model: "gemini-helium",
-    input: query,
-    system_instruction: `You are a knowledgeable crochet research specialist. Use Google Search to provide accurate, up-to-date facts about yarns, brand substitutions, fiber content, yardage, hook sizing, crochet trends, care instructions, and stitch techniques. Use ${terminology} crochet terminology by default. Keep your answer concise, practical, and well-structured.`,
-    tools: [{ type: "google_search" }],
-    store: false,
+  const interaction = await callWithRetry(async () => {
+    const client = getGeminiClient();
+    if (!client) throw new Error("GEMINI_API_KEY is not configured.");
+    return client.interactions.create({
+      model: "gemini-helium",
+      input: query,
+      system_instruction: `You are a knowledgeable crochet research specialist. Use Google Search to provide accurate, up-to-date facts about yarns, brand substitutions, fiber content, yardage, hook sizing, crochet trends, care instructions, and stitch techniques. Use ${terminology} crochet terminology by default. Keep your answer concise, practical, and well-structured.`,
+      tools: [{ type: "google_search" }],
+      generation_config: { thinking_level: "low" },
+      store: false,
+    });
   });
 
   const answer = interaction.output_text?.trim() || "No grounded answer was returned.";
@@ -194,15 +285,20 @@ Yarn Weight Preference: ${params.yarnWeight || "Recommended"}
 Hook Size Preference: ${params.hookSize || "Recommended"}
 Crochet Terminology: ${languageTerms}`;
 
-  const interaction = await ai.interactions.create({
-    model: "gemini-helium",
-    input: userPrompt,
-    system_instruction: systemPrompt,
-    response_format: {
-      type: "text",
-      mime_type: "application/json",
-    },
-    store: false,
+  const interaction = await callWithRetry(async () => {
+    const client = getGeminiClient();
+    if (!client) throw new Error("GEMINI_API_KEY is not configured.");
+    return client.interactions.create({
+      model: "gemini-helium",
+      input: userPrompt,
+      system_instruction: systemPrompt,
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+      },
+      generation_config: { thinking_level: "low" },
+      store: false,
+    });
   });
 
   const text = interaction.output_text || "{}";
@@ -227,9 +323,9 @@ app.post("/api/generate-pattern", async (req, res) => {
     });
     res.json({ success: true, pattern });
   } catch (error: any) {
-    console.error("Error generating pattern:", error);
-    const status = error.message?.includes("GEMINI_API_KEY") ? 503 : 500;
-    res.status(status).json({ error: error.message || "Failed to generate crochet pattern" });
+    const formatted = formatGeminiApiError(error, "Failed to generate crochet pattern.");
+    console.warn(`Pattern generation failed (${formatted.status}): ${formatted.message}`);
+    res.status(formatted.status).json({ error: formatted.message });
   }
 });
 
@@ -279,23 +375,29 @@ Output strictly valid JSON with this schema:
 
 Suggest 4 project ideas that fit this stash perfectly.`;
 
-    const interaction = await ai.interactions.create({
-      model: "gemini-helium",
-      input: promptText,
-      system_instruction: systemPrompt,
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-      },
-      store: false,
+    const interaction = await callWithRetry(async () => {
+      const client = getGeminiClient();
+      if (!client) throw new Error("GEMINI_API_KEY is not configured.");
+      return client.interactions.create({
+        model: "gemini-helium",
+        input: promptText,
+        system_instruction: systemPrompt,
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+        },
+        generation_config: { thinking_level: "low" },
+        store: false,
+      });
     });
 
     const text = interaction.output_text || "{}";
     const data = safeParseJson(text);
     res.json({ success: true, data });
   } catch (error: any) {
-    console.error("Error generating stash ideas:", error);
-    res.status(500).json({ error: error.message || "Failed to generate ideas" });
+    const formatted = formatGeminiApiError(error, "Failed to generate stash ideas.");
+    console.warn(`Stash ideas failed (${formatted.status}): ${formatted.message}`);
+    res.status(formatted.status).json({ error: formatted.message });
   }
 });
 
@@ -333,14 +435,19 @@ Return ONLY valid JSON (no markdown fences, no extra prose outside the JSON) mat
   "encouragement": "string"
 }`;
 
-    const interaction = await ai.interactions.create({
-      model: "gemini-helium",
-      input: `Question / Issue: "${question}"
+    const interaction = await callWithRetry(async () => {
+      const client = getGeminiClient();
+      if (!client) throw new Error("GEMINI_API_KEY is not configured.");
+      return client.interactions.create({
+        model: "gemini-helium",
+        input: `Question / Issue: "${question}"
 Context: ${stitchContext || "General crochet technique"}
 Terminology: ${terminology}`,
-      system_instruction: systemPrompt,
-      tools: [{ type: "google_search" }],
-      store: false,
+        system_instruction: systemPrompt,
+        tools: [{ type: "google_search" }],
+        generation_config: { thinking_level: "low" },
+        store: false,
+      });
     });
 
     const text = interaction.output_text || "{}";
@@ -369,8 +476,9 @@ Terminology: ${terminology}`,
     result.sources = sources;
     res.json({ success: true, result });
   } catch (error: any) {
-    console.error("Error in stitch tutor:", error);
-    res.status(500).json({ error: error.message || "Failed to answer crochet question" });
+    const formatted = formatGeminiApiError(error, "Failed to answer crochet question.");
+    console.warn(`Stitch tutor failed (${formatted.status}): ${formatted.message}`);
+    res.status(formatted.status).json({ error: formatted.message });
   }
 });
 
@@ -384,9 +492,9 @@ app.post("/api/crochet-search", async (req, res) => {
     const { answer, sources } = await runGroundedCrochetSearch(query.trim(), terminology);
     res.json({ success: true, query: query.trim(), answer, sources });
   } catch (error: any) {
-    console.error("Error in crochet search:", error);
-    const status = error.message?.includes("GEMINI_API_KEY") ? 503 : 500;
-    res.status(status).json({ error: error.message || "Failed to search crochet information" });
+    const formatted = formatGeminiApiError(error, "Failed to search crochet information.");
+    console.warn(`Crochet search failed (${formatted.status}): ${formatted.message}`);
+    res.status(formatted.status).json({ error: formatted.message });
   }
 });
 
@@ -1051,17 +1159,31 @@ async function startServer() {
             },
             onerror: (err: any) => {
               console.error("Gemini Live session error:", err);
+              const formatted = formatGeminiApiError(err, "Live voice session error occurred.");
               sendToClient({
                 type: "error",
-                message: err?.message || "Live voice session error occurred.",
+                message: formatted.message,
               });
             },
             onclose: (event: any) => {
               if (!closed) {
-                sendToClient({
-                  type: "closed",
-                  reason: event?.reason || "Live session ended.",
-                });
+                const code = Number(event?.code || 0);
+                const reason = String(event?.reason || "");
+                if (code === 1008 || code === 1007 || /API key|UNAUTHENTICATED|PERMISSION_DENIED/i.test(reason)) {
+                  const formatted = formatGeminiApiError(
+                    { code, reason, message: reason },
+                    reason || "Live voice session closed unexpectedly."
+                  );
+                  sendToClient({
+                    type: "error",
+                    message: formatted.message,
+                  });
+                } else {
+                  sendToClient({
+                    type: "closed",
+                    reason: reason || "Live session ended.",
+                  });
+                }
               }
             },
           },
@@ -1072,9 +1194,10 @@ async function startServer() {
         })
         .catch((err) => {
           console.error("Failed to connect to Gemini Live API:", err);
+          const formatted = formatGeminiApiError(err, "Failed to connect to Gemini Live API.");
           sendToClient({
             type: "error",
-            message: err?.message || "Failed to connect to Gemini Live API.",
+            message: formatted.message,
           });
           return null;
         });

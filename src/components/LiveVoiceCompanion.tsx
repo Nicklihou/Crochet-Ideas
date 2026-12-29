@@ -281,7 +281,7 @@ export const LiveVoiceCompanion: React.FC<Props> = ({
     });
   };
 
-  const disconnectSession = () => {
+  const cleanupMediaAndSocket = () => {
     stopOutputPlayback();
     if (processorRef.current) {
       try {
@@ -321,8 +321,12 @@ export const LiveVoiceCompanion: React.FC<Props> = ({
     }
     setMicLevel(0);
     setActiveToolStatus(null);
-    setStatus("idle");
     onConnectionChange(false);
+  };
+
+  const disconnectSession = () => {
+    cleanupMediaAndSocket();
+    setStatus("idle");
   };
 
   const connectSession = async () => {
@@ -497,14 +501,16 @@ export const LiveVoiceCompanion: React.FC<Props> = ({
           }
 
           if (msg.type === "error") {
+            cleanupMediaAndSocket();
             setErrorMsg(msg.message || "Voice connection error.");
             setStatus("error");
-            onConnectionChange(false);
             return;
           }
 
           if (msg.type === "closed") {
-            disconnectSession();
+            if (statusRef.current !== "error") {
+              disconnectSession();
+            }
             return;
           }
         } catch (err) {
@@ -513,9 +519,9 @@ export const LiveVoiceCompanion: React.FC<Props> = ({
       };
 
       ws.onerror = () => {
+        cleanupMediaAndSocket();
         setErrorMsg("Could not connect to Live Voice server.");
         setStatus("error");
-        onConnectionChange(false);
       };
 
       ws.onclose = () => {

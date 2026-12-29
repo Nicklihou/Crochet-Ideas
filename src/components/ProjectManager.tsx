@@ -12,6 +12,7 @@ import {
   FileDown,
 } from "lucide-react";
 import { ActiveProject, YarnStashItem, CrochetPattern, TerminologyType } from "../types";
+import { getPatternPreviewImage } from "../data/crochetKnowledge";
 
 interface Props {
   projects: ActiveProject[];
@@ -135,6 +136,11 @@ export const ProjectManager: React.FC<Props> = ({
                     proj.patternData?.sections.reduce((acc, s) => acc + s.steps.length, 0) || 10;
                   const completedSteps = proj.completedStepIds?.length || 0;
                   const pct = Math.min(100, Math.round((completedSteps / totalSteps) * 100));
+                  const thumbUrl = getPatternPreviewImage({
+                    id: proj.patternId,
+                    image: proj.patternData?.image,
+                    category: proj.category,
+                  });
 
                   return (
                     <div
@@ -142,16 +148,30 @@ export const ProjectManager: React.FC<Props> = ({
                       className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-xs hover:border-amber-300 transition-all flex flex-col justify-between"
                     >
                       <div>
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className="text-xs font-bold px-2.5 py-1 bg-amber-100 text-amber-900 rounded-lg">
-                            {proj.category}
-                          </span>
-                          <span className="text-xs text-slate-400">
-                            Updated {new Date(proj.lastWorkedOn).toLocaleDateString()}
-                          </span>
+                        <div className="flex items-start gap-3.5">
+                          {thumbUrl && (
+                            <div className="w-16 h-16 rounded-2xl overflow-hidden border border-slate-200 bg-[#F7F3EC] shrink-0">
+                              <img
+                                src={thumbUrl}
+                                alt={proj.title}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                          )}
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2 mb-1.5">
+                              <span className="text-xs font-bold px-2.5 py-0.5 bg-amber-100 text-amber-900 rounded-lg">
+                                {proj.category}
+                              </span>
+                              <span className="text-xs text-slate-400">
+                                Updated {new Date(proj.lastWorkedOn).toLocaleDateString()}
+                              </span>
+                            </div>
+                            <h4 className="font-bold text-slate-900 text-base sm:text-lg leading-snug">
+                              {proj.title}
+                            </h4>
+                          </div>
                         </div>
-
-                        <h4 className="font-bold text-slate-900 text-base sm:text-lg">{proj.title}</h4>
 
                         {/* Progress Bar */}
                         <div className="mt-4 space-y-1.5">
@@ -234,36 +254,50 @@ export const ProjectManager: React.FC<Props> = ({
               </h3>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {completedProjects.map((proj) => (
-                  <div key={proj.id} className="bg-emerald-50/40 border border-emerald-200 rounded-3xl p-5 shadow-xs">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-bold px-2 py-0.5 bg-emerald-100 text-emerald-900 rounded-md">
-                        Completed
-                      </span>
-                      <span className="text-xs text-emerald-700 font-medium">
-                        {new Date(proj.lastWorkedOn).toLocaleDateString()}
-                      </span>
+                {completedProjects.map((proj) => {
+                  const thumbUrl = getPatternPreviewImage({
+                    id: proj.patternId,
+                    image: proj.patternData?.image,
+                    category: proj.category,
+                  });
+                  return (
+                    <div key={proj.id} className="bg-emerald-50/40 border border-emerald-200 rounded-3xl overflow-hidden shadow-xs">
+                      {thumbUrl && (
+                        <div className="aspect-[4/3] w-full overflow-hidden border-b border-emerald-200/70 bg-[#F7F3EC]">
+                          <img src={thumbUrl} alt={proj.title} className="w-full h-full object-cover" />
+                        </div>
+                      )}
+                      <div className="p-5">
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-xs font-bold px-2 py-0.5 bg-emerald-100 text-emerald-900 rounded-md">
+                            Completed
+                          </span>
+                          <span className="text-xs text-emerald-700 font-medium">
+                            {new Date(proj.lastWorkedOn).toLocaleDateString()}
+                          </span>
+                        </div>
+                        <h4 className="font-bold text-slate-900 text-sm">{proj.title}</h4>
+                        <p className="text-xs text-slate-500 mt-1">Hook: {proj.hookUsed || "Standard"}</p>
+                        <div className="mt-3 pt-2 border-t border-emerald-200/50 flex items-center justify-between">
+                          <button
+                            onClick={() => (onExportProject ? onExportProject(proj) : onResumeProject(proj))}
+                            className="inline-flex items-center gap-1 text-xs text-emerald-800 font-semibold hover:underline"
+                            title="Export finished project summary as PDF"
+                          >
+                            <FileDown className="w-3.5 h-3.5" />
+                            <span>Export PDF</span>
+                          </button>
+                          <button
+                            onClick={() => onResumeProject(proj)}
+                            className="text-xs text-emerald-800 font-bold hover:underline"
+                          >
+                            View Details →
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                    <h4 className="font-bold text-slate-900 text-sm">{proj.title}</h4>
-                    <p className="text-xs text-slate-500 mt-1">Hook: {proj.hookUsed || "Standard"}</p>
-                    <div className="mt-3 pt-2 border-t border-emerald-200/50 flex items-center justify-between">
-                      <button
-                        onClick={() => (onExportProject ? onExportProject(proj) : onResumeProject(proj))}
-                        className="inline-flex items-center gap-1 text-xs text-emerald-800 font-semibold hover:underline"
-                        title="Export finished project summary as PDF"
-                      >
-                        <FileDown className="w-3.5 h-3.5" />
-                        <span>Export PDF</span>
-                      </button>
-                      <button
-                        onClick={() => onResumeProject(proj)}
-                        className="text-xs text-emerald-800 font-bold hover:underline"
-                      >
-                        View Details →
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

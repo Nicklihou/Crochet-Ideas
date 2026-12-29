@@ -1,8 +1,30 @@
-import React, { useState } from "react";
-import { Search, Sparkles, BookOpen, AlertCircle, CheckCircle2, ChevronDown, ChevronUp, Layers, HelpCircle } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import {
+  Search,
+  Sparkles,
+  BookOpen,
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  HelpCircle,
+  Grid2X2,
+  Plus,
+  RotateCcw,
+} from "lucide-react";
 import { STITCH_GUIDES, YARN_WEIGHTS, HOOK_CONVERSION_TABLE, CROCHET_FAQS } from "../data/crochetKnowledge";
 import { StitchGuideItem, TerminologyType, SkillLevel } from "../types";
 import { StitchDiagramVisualizer } from "./StitchDiagramVisualizer";
+import {
+  CHART_PRESETS,
+  CrochetSymbolType,
+  getSymbolDisplayAbbr,
+  getSymbolDisplayName,
+  mapStitchGuideToSymbol,
+  parseCustomTextToChart,
+  SYMBOL_LIST_ORDERED,
+} from "../utils/crochetChartParser";
+import { CrochetSymbolChart, CrochetSymbolIcon } from "./CrochetSymbolChart";
 
 interface Props {
   terminology: TerminologyType;
@@ -10,12 +32,74 @@ interface Props {
   onAskDoctor?: (question: string) => void;
 }
 
+const PALETTE_SYMBOLS: { type: CrochetSymbolType; insertUS: string; insertUK: string }[] = [
+  { type: "ch", insertUS: "ch 1", insertUK: "ch 1" },
+  { type: "slst", insertUS: "sl st", insertUK: "sl st" },
+  { type: "sc", insertUS: "sc", insertUK: "dc" },
+  { type: "hdc", insertUS: "hdc", insertUK: "htr" },
+  { type: "dc", insertUS: "dc", insertUK: "tr" },
+  { type: "tr", insertUS: "tr", insertUK: "dtr" },
+  { type: "inc", insertUS: "inc", insertUK: "inc" },
+  { type: "dec", insertUS: "dec", insertUK: "dec" },
+  { type: "shell", insertUS: "3 dc in same st", insertUK: "3 tr in same st" },
+  { type: "bobble", insertUS: "bobble", insertUK: "bobble" },
+  { type: "cluster", insertUS: "cluster", insertUK: "cluster" },
+  { type: "fpdc", insertUS: "fpdc", insertUK: "fptr" },
+  { type: "bpdc", insertUS: "bpdc", insertUK: "bptr" },
+  { type: "blo_hdc", insertUS: "hdc in BLO", insertUK: "htr in BLO" },
+];
+
 export const StitchDictionary: React.FC<Props> = ({ terminology, onAskDoctor }) => {
-  const [activeTab, setActiveTab] = useState<"stitches" | "terms" | "yarnWeights" | "hooks" | "faq">("stitches");
+  const [activeTab, setActiveTab] = useState<
+    "stitches" | "chartStudio" | "terms" | "yarnWeights" | "hooks" | "faq"
+  >("stitches");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [selectedDifficulty, setSelectedDifficulty] = useState<string>("All");
   const [expandedStitchId, setExpandedStitchId] = useState<string>("single-crochet");
+
+  // Symbol Chart Studio state
+  const [selectedPresetId, setSelectedPresetId] = useState<string>(CHART_PRESETS[0].id);
+  const [chartTitle, setChartTitle] = useState<string>(CHART_PRESETS[0].name);
+  const [customPatternText, setCustomPatternText] = useState<string>(CHART_PRESETS[0].patternText);
+  const [chartLayoutMode, setChartLayoutMode] = useState<"auto" | "round" | "flat">("auto");
+
+  const generatedStudioChart = useMemo(
+    () => parseCustomTextToChart(customPatternText, chartTitle, terminology, chartLayoutMode),
+    [customPatternText, chartTitle, terminology, chartLayoutMode]
+  );
+
+  const handleLoadPreset = (presetId: string) => {
+    const preset = CHART_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setSelectedPresetId(preset.id);
+    setChartTitle(preset.name);
+    setCustomPatternText(preset.patternText);
+    setChartLayoutMode("auto");
+  };
+
+  const handleAppendSymbolToken = (token: string) => {
+    setCustomPatternText((prev) => {
+      const trimmed = prev.trimEnd();
+      if (!trimmed) return `Row 1: ${token}`;
+      const lines = trimmed.split("\n");
+      const lastLine = lines[lines.length - 1];
+      const separator = lastLine.trim().endsWith(":") || lastLine.trim().endsWith(",") ? " " : ", ";
+      lines[lines.length - 1] = `${lastLine}${separator}${token}`;
+      return lines.join("\n");
+    });
+  };
+
+  const handleAddNewChartRow = () => {
+    setCustomPatternText((prev) => {
+      const lines = prev.trim().split("\n").filter(Boolean);
+      const isRound = generatedStudioChart.layout === "round";
+      const nextNum = lines.length + 1;
+      const prefix = isRound ? `Rnd ${nextNum}: ` : `Row ${nextNum}: `;
+      const defaultStitch = terminology === "UK" ? "dc" : "sc";
+      return `${prev.trimEnd()}\n${prefix}${defaultStitch} in each st ${isRound ? "around" : "across"}`;
+    });
+  };
 
   const categories = ["All", "Foundations", "Basic Stitches", "Tall Stitches", "Textures & Clusters", "Shaping & Increases"];
   const difficulties: ("All" | SkillLevel)[] = ["All", "Beginner", "Easy", "Intermediate"];
@@ -56,7 +140,7 @@ export const StitchDictionary: React.FC<Props> = ({ terminology, onAskDoctor }) 
           <button
             id="tab-stitches"
             onClick={() => setActiveTab("stitches")}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
+            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all whitespace-nowrap ${
               activeTab === "stitches"
                 ? "bg-amber-600 text-white shadow-sm"
                 : "bg-white text-slate-700 hover:bg-amber-50 border border-slate-200"
@@ -65,9 +149,21 @@ export const StitchDictionary: React.FC<Props> = ({ terminology, onAskDoctor }) 
             🪡 Stitch Dictionary & Visualizer
           </button>
           <button
+            id="tab-chart-studio"
+            onClick={() => setActiveTab("chartStudio")}
+            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all inline-flex items-center gap-1.5 whitespace-nowrap ${
+              activeTab === "chartStudio"
+                ? "bg-amber-600 text-white shadow-sm"
+                : "bg-white text-slate-700 hover:bg-amber-50 border border-slate-200"
+            }`}
+          >
+            <Grid2X2 className="w-4 h-4" />
+            <span>Symbol Chart Generator</span>
+          </button>
+          <button
             id="tab-terms"
             onClick={() => setActiveTab("terms")}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
+            className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all whitespace-nowrap ${
               activeTab === "terms"
                 ? "bg-amber-600 text-white shadow-sm"
                 : "bg-white text-slate-700 hover:bg-amber-50 border border-slate-200"
@@ -195,8 +291,12 @@ export const StitchDictionary: React.FC<Props> = ({ terminology, onAskDoctor }) 
                   >
                     <div className="flex items-start justify-between">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-amber-100/80 border border-amber-300 flex items-center justify-center text-amber-900 font-bold text-lg">
-                          {stitch.symbolCode}
+                        <div className="w-10 h-10 rounded-xl bg-white border border-amber-300 flex items-center justify-center shrink-0">
+                          <CrochetSymbolIcon
+                            type={mapStitchGuideToSymbol(stitch)}
+                            size={26}
+                            color="#92400E"
+                          />
                         </div>
                         <div>
                           <h3 className="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
@@ -322,13 +422,211 @@ export const StitchDictionary: React.FC<Props> = ({ terminology, onAskDoctor }) 
         </div>
       )}
 
+      {/* SYMBOL CHART GENERATOR STUDIO TAB */}
+      {activeTab === "chartStudio" && (
+        <div className="space-y-6">
+          {/* Two-zone Educational Sandbox: Left/Top Interactive Chart Stage + Right/Bottom Builder Deck */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+            {/* Interactive Chart Stage */}
+            <div className="xl:col-span-7 space-y-4">
+              <CrochetSymbolChart
+                chart={generatedStudioChart}
+                terminology={terminology}
+                layoutOverride={chartLayoutMode}
+                onChangeLayoutOverride={setChartLayoutMode}
+              />
+            </div>
+
+            {/* Pattern-to-Chart Control & Builder Deck */}
+            <div className="xl:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-5">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="font-bold text-slate-900 text-base">
+                    Written Pattern to Symbol Chart
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Type written {terminology} instructions or tap stitches below to draw a live CYC chart.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleLoadPreset(selectedPresetId)}
+                  className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50 transition-colors"
+                  title="Reset to current preset"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Showcase Presets */}
+              <div className="space-y-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 block">
+                  Sample Motifs & Swatches
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {CHART_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleLoadPreset(preset.id)}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                        selectedPresetId === preset.id
+                          ? "bg-amber-600 text-white border-amber-600"
+                          : "bg-slate-50 text-slate-700 border-slate-200 hover:border-amber-300 hover:bg-amber-50/60"
+                      }`}
+                    >
+                      {preset.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Chart Title */}
+              <div className="space-y-1">
+                <label
+                  htmlFor="studio-chart-title"
+                  className="text-xs font-bold uppercase tracking-wider text-slate-500 block"
+                >
+                  Chart Title
+                </label>
+                <input
+                  id="studio-chart-title"
+                  type="text"
+                  value={chartTitle}
+                  onChange={(e) => setChartTitle(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white"
+                  placeholder="My Custom Stitch Chart"
+                />
+              </div>
+
+              {/* Clickable CYC Symbol Palette */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Quick Insert Stitch ({terminology})
+                  </span>
+                  <span className="text-2xs text-slate-400">Appends to last line</span>
+                </div>
+                <div className="grid grid-cols-4 sm:grid-cols-7 xl:grid-cols-4 gap-1.5">
+                  {PALETTE_SYMBOLS.map((item) => (
+                    <button
+                      key={item.type}
+                      type="button"
+                      onClick={() =>
+                        handleAppendSymbolToken(
+                          terminology === "UK" ? item.insertUK : item.insertUS
+                        )
+                      }
+                      className="flex flex-col items-center justify-center p-1.5 rounded-xl bg-slate-50 hover:bg-amber-50 border border-slate-200 hover:border-amber-400 transition-colors group"
+                      title={`Insert ${getSymbolDisplayName(item.type, terminology)}`}
+                    >
+                      <CrochetSymbolIcon type={item.type} size={20} color="#1E293B" />
+                      <span className="text-2xs font-mono font-bold text-slate-700 group-hover:text-amber-900 mt-0.5 truncate max-w-full">
+                        {getSymbolDisplayAbbr(item.type, terminology)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Written Pattern Textarea */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="studio-pattern-textarea"
+                    className="text-xs font-bold uppercase tracking-wider text-slate-500"
+                  >
+                    Written Rows / Rounds
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleAddNewChartRow}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800 hover:text-amber-950"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Row / Rnd
+                  </button>
+                </div>
+                <textarea
+                  id="studio-pattern-textarea"
+                  rows={6}
+                  value={customPatternText}
+                  onChange={(e) => setCustomPatternText(e.target.value)}
+                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white resize-y"
+                  placeholder="Rnd 1: 6 sc into MR (6 sts)&#10;Rnd 2: inc in every st around (12 sts)&#10;Rnd 3: (1 sc, inc) x 6 (18 sts)"
+                />
+                <p className="text-2xs text-slate-500">
+                  Supports repeats like <span className="font-mono text-slate-700">(2 sc, inc) x 6</span>, granny corners{" "}
+                  <span className="font-mono text-slate-700">*(3 dc, ch 2, 3 dc) in corner*</span>, BLO, FPDC/BPDC, and foundation chains.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Complete Craft Yarn Council International Symbol Key Reference */}
+          <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xs space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="text-xl font-bold text-slate-900">
+                  International CYC Crochet Symbol Library
+                </h3>
+                <p className="text-sm text-slate-600 mt-1">
+                  Universal visual stitch symbols transcend language barriers—whether a chart is Japanese, Russian, US, or UK, the drawn stitch shape is identical.
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-amber-800 tabular-nums whitespace-nowrap">
+                {SYMBOL_LIST_ORDERED.length} Standard Symbols · Showing {terminology} First
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {SYMBOL_LIST_ORDERED.map((sym) => {
+                const primaryName = terminology === "UK" ? sym.nameUK : sym.nameUS;
+                const primaryAbbr = terminology === "UK" ? sym.abbrUK : sym.abbrUS;
+                const altLabel =
+                  terminology === "UK"
+                    ? `US: ${sym.nameUS} (${sym.abbrUS})`
+                    : `UK: ${sym.nameUK} (${sym.abbrUK})`;
+
+                return (
+                  <div
+                    key={sym.type}
+                    className="flex items-start gap-3.5 p-3.5 rounded-2xl border border-slate-200 hover:border-amber-300 bg-slate-50/40 hover:bg-amber-50/30 transition-colors"
+                  >
+                    <div className="w-12 h-12 rounded-xl bg-[#FDFBF7] border border-slate-200 flex items-center justify-center shrink-0">
+                      <CrochetSymbolIcon type={sym.type} size={32} color="#1E293B" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-900 text-sm truncate">
+                          {primaryName}
+                        </span>
+                        <span className="text-xs font-mono font-bold text-amber-800 shrink-0">
+                          {primaryAbbr}
+                        </span>
+                      </div>
+                      <div className="text-2xs text-slate-500 mt-0.5">
+                        {sym.category} · {altLabel}
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1.5 leading-snug">
+                        {sym.description}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* US VS UK TERMS TAB */}
       {activeTab === "terms" && (
         <div className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xs space-y-6">
           <div className="max-w-2xl">
             <h3 className="text-xl font-bold text-slate-900">US vs UK Crochet Terminology Matrix</h3>
             <p className="text-sm text-slate-600 mt-1">
-              One of the most common causes of sizing errors is confusing US and UK stitches. In the UK, stitch names correspond to the number of loops on the hook!
+              One of the most common causes of sizing errors is confusing US and UK stitches. Notice how the universal CYC diagram symbol stays identical across both systems!
             </p>
           </div>
 
@@ -336,7 +634,7 @@ export const StitchDictionary: React.FC<Props> = ({ terminology, onAskDoctor }) 
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-slate-700">
-                  <th className="py-3.5 px-4 font-bold">Stitch Symbol</th>
+                  <th className="py-3.5 px-4 font-bold">CYC Symbol</th>
                   <th className="py-3.5 px-4 font-bold text-amber-800 bg-amber-50/50">US Term & Abbreviation</th>
                   <th className="py-3.5 px-4 font-bold text-blue-800 bg-blue-50/50">UK / Commonwealth Term</th>
                   <th className="py-3.5 px-4 font-bold">Physical Action / Loop Height</th>
@@ -344,37 +642,49 @@ export const StitchDictionary: React.FC<Props> = ({ terminology, onAskDoctor }) 
               </thead>
               <tbody className="divide-y divide-slate-100">
                 <tr className="hover:bg-slate-50/80">
-                  <td className="py-3 px-4 font-mono font-bold text-slate-700">sl st</td>
+                  <td className="py-3 px-4">
+                    <CrochetSymbolIcon type="slst" size={24} color="#334155" />
+                  </td>
                   <td className="py-3 px-4 font-semibold text-amber-900 bg-amber-50/30">Slip Stitch (sl st)</td>
                   <td className="py-3 px-4 font-semibold text-blue-900 bg-blue-50/30">Slip Stitch (ss / sl st)</td>
                   <td className="py-3 px-4 text-xs text-slate-600">Zero height, pull through in 1 motion</td>
                 </tr>
                 <tr className="hover:bg-slate-50/80">
-                  <td className="py-3 px-4 font-mono font-bold text-slate-700">ch</td>
+                  <td className="py-3 px-4">
+                    <CrochetSymbolIcon type="ch" size={24} color="#334155" />
+                  </td>
                   <td className="py-3 px-4 font-semibold text-amber-900 bg-amber-50/30">Chain (ch)</td>
                   <td className="py-3 px-4 font-semibold text-blue-900 bg-blue-50/30">Chain (ch)</td>
                   <td className="py-3 px-4 text-xs text-slate-600">Air loops foundation</td>
                 </tr>
                 <tr className="hover:bg-amber-100/40 bg-amber-50/20">
-                  <td className="py-3 px-4 font-mono font-bold text-amber-700">✕ / +</td>
+                  <td className="py-3 px-4">
+                    <CrochetSymbolIcon type="sc" size={24} color="#B45309" />
+                  </td>
                   <td className="py-3 px-4 font-bold text-amber-900 bg-amber-100/40">Single Crochet (sc)</td>
                   <td className="py-3 px-4 font-bold text-blue-900 bg-blue-100/40">Double Crochet (dc)</td>
                   <td className="py-3 px-4 text-xs text-slate-700">Insert, YO pull up loop, YO pull through 2</td>
                 </tr>
                 <tr className="hover:bg-slate-50/80">
-                  <td className="py-3 px-4 font-mono font-bold text-slate-700">⊤</td>
+                  <td className="py-3 px-4">
+                    <CrochetSymbolIcon type="hdc" size={24} color="#334155" />
+                  </td>
                   <td className="py-3 px-4 font-semibold text-amber-900 bg-amber-50/30">Half Double Crochet (hdc)</td>
                   <td className="py-3 px-4 font-semibold text-blue-900 bg-blue-50/30">Half Treble Crochet (htr)</td>
                   <td className="py-3 px-4 text-xs text-slate-600">YO first, insert, pull up, YO pull through all 3</td>
                 </tr>
                 <tr className="hover:bg-amber-100/40 bg-amber-50/20">
-                  <td className="py-3 px-4 font-mono font-bold text-amber-700">∓</td>
+                  <td className="py-3 px-4">
+                    <CrochetSymbolIcon type="dc" size={24} color="#B45309" />
+                  </td>
                   <td className="py-3 px-4 font-bold text-amber-900 bg-amber-100/40">Double Crochet (dc)</td>
                   <td className="py-3 px-4 font-bold text-blue-900 bg-blue-100/40">Treble Crochet (tr)</td>
                   <td className="py-3 px-4 text-xs text-slate-700">YO, insert, (YO pull through 2) twice</td>
                 </tr>
                 <tr className="hover:bg-slate-50/80">
-                  <td className="py-3 px-4 font-mono font-bold text-slate-700">⫿</td>
+                  <td className="py-3 px-4">
+                    <CrochetSymbolIcon type="tr" size={24} color="#334155" />
+                  </td>
                   <td className="py-3 px-4 font-semibold text-amber-900 bg-amber-50/30">Treble / Triple (tr)</td>
                   <td className="py-3 px-4 font-semibold text-blue-900 bg-blue-50/30">Double Treble (dtr)</td>
                   <td className="py-3 px-4 text-xs text-slate-600">YO 2 times, (YO pull through 2) three times</td>

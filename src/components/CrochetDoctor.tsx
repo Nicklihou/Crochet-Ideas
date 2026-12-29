@@ -66,15 +66,15 @@ export const CrochetDoctor: React.FC<Props> = ({ terminology, initialQuestion = 
         }),
       });
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Failed to diagnose crochet issue.");
+        setError(json.error || "Failed to diagnose crochet issue.");
+        return;
       }
 
       setDiagnosis(json.result);
     } catch (err: any) {
-      console.error(err);
-      setError(err.message || "Something went wrong.");
+      setError(err?.message || "Something went wrong.");
     } finally {
       setLoading(false);
     }

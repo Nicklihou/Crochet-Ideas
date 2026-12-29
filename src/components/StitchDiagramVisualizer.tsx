@@ -1,6 +1,12 @@
-import React, { useState } from "react";
-import { ChevronLeft, ChevronRight, Info, Eye, Layers } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Info, Eye, Layers, Grid2X2 } from "lucide-react";
 import { StitchGuideItem, TerminologyType } from "../types";
+import {
+  getSymbolDisplayAbbr,
+  mapStitchGuideToSymbol,
+  parseCustomTextToChart,
+} from "../utils/crochetChartParser";
+import { CrochetSymbolChart, CrochetSymbolIcon } from "./CrochetSymbolChart";
 
 interface Props {
   stitch: StitchGuideItem;
@@ -10,10 +16,39 @@ interface Props {
 export const StitchDiagramVisualizer: React.FC<Props> = ({ stitch, terminology }) => {
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [showAnatomyInfo, setShowAnatomyInfo] = useState(false);
+  const [diagramMode, setDiagramMode] = useState<"anatomy" | "swatch">("anatomy");
 
   const currentStep = stitch.steps[activeStepIndex] || stitch.steps[0];
   const displayName = terminology === "UK" ? stitch.nameUK : stitch.nameUS;
   const displayAbbr = terminology === "UK" ? stitch.abbrUK : stitch.abbrUS;
+  const symbolType = mapStitchGuideToSymbol(stitch);
+
+  // Build an authentic mini symbol chart swatch demonstrating this exact stitch in context
+  const miniSwatchChart = useMemo(() => {
+    const abbr = getSymbolDisplayAbbr(symbolType, terminology);
+    let sampleText = "";
+    let layout: "round" | "flat" = "flat";
+
+    if (symbolType === "magic_ring" || symbolType === "inc" || symbolType === "dec") {
+      layout = "round";
+      sampleText =
+        symbolType === "dec"
+          ? `Rnd 1: 6 ${terminology === "UK" ? "dc" : "sc"} into MR (6 sts)\nRnd 2: inc in every st around (12 sts)\nRnd 3: (1 ${terminology === "UK" ? "dc" : "sc"}, inv-dec) x 4 (8 sts)`
+          : `Rnd 1: 6 ${terminology === "UK" ? "dc" : "sc"} into MR (6 sts)\nRnd 2: inc in every st around (12 sts)\nRnd 3: (1 ${terminology === "UK" ? "dc" : "sc"}, inc) x 6 (18 sts)`;
+    } else if (symbolType === "ch") {
+      sampleText = `Foundation: ch 10 (10 ch)\nRow 1: ch 1, ${terminology === "UK" ? "dc" : "sc"} in each ch across. Turn. (10 sts)`;
+    } else if (symbolType === "slst") {
+      sampleText = `Foundation: ch 10 (10 ch)\nRow 1: ch 1, ${terminology === "UK" ? "dc" : "sc"} in each ch across. Turn. (10 sts)\nRow 2: sl st in each st across. (10 sl st)`;
+    } else if (symbolType === "bobble" || symbolType === "cluster") {
+      const baseSt = terminology === "UK" ? "dc" : "sc";
+      sampleText = `Foundation: ch 10 (10 ch)\nRow 1: ch 1, ${baseSt} in each ch across. Turn. (9 sts)\nRow 2: ch 2, *${symbolType === "bobble" ? "bobble" : "cluster"}, ${baseSt}*. Repeat across. Turn. (9 sts)\nRow 3: ch 1, ${baseSt} in each st across. Turn. (9 sts)`;
+    } else {
+      const tc = symbolType === "tr" ? "ch 4" : symbolType === "dc" ? "ch 3" : symbolType === "hdc" ? "ch 2" : "ch 1";
+      sampleText = `Foundation: ch 10 (10 ch)\nRow 1: ${abbr} in each ch across. Turn. (9 ${abbr})\nRow 2: ${tc}, ${abbr} in each st across. Turn. (9 ${abbr})\nRow 3: ${tc}, ${abbr} in each st across. Turn. (9 ${abbr})`;
+    }
+
+    return parseCustomTextToChart(sampleText, `${displayName} Swatch`, terminology, layout);
+  }, [symbolType, terminology, displayName]);
 
   // Render dynamic SVG diagram according to stitch type & step
   const renderStitchDiagram = () => {
@@ -31,7 +66,6 @@ export const StitchDiagramVisualizer: React.FC<Props> = ({ stitch, terminology }
                 <stop offset="100%" stopColor="#64748b" />
               </linearGradient>
             </defs>
-            {/* Background base chain loops */}
             <path
               d="M 30,100 C 45,70 65,70 80,100 C 95,130 115,130 130,100 C 145,70 165,70 180,100 C 195,130 215,130 230,100"
               fill="none"
@@ -39,7 +73,6 @@ export const StitchDiagramVisualizer: React.FC<Props> = ({ stitch, terminology }
               strokeWidth="10"
               strokeLinecap="round"
             />
-            {/* Active loop on hook */}
             <ellipse
               cx="230"
               cy="80"
@@ -49,9 +82,7 @@ export const StitchDiagramVisualizer: React.FC<Props> = ({ stitch, terminology }
               stroke="url(#yarnGrad)"
               strokeWidth="8"
               transform="rotate(20 230 80)"
-              className="animate-pulse"
             />
-            {/* Crochet Hook */}
             <path
               d="M 190,40 L 260,110 L 252,118 Q 238,105 240,90 Q 242,75 255,70"
               fill="none"
@@ -59,9 +90,8 @@ export const StitchDiagramVisualizer: React.FC<Props> = ({ stitch, terminology }
               strokeWidth="6"
               strokeLinecap="round"
             />
-            {/* Labels */}
             <text x="50" y="145" className="text-xs fill-slate-500 font-medium">Foundation chain V-loops</text>
-            <text x="210" y="45" className="text-xs fill-amber-600 font-bold">Working Loop</text>
+            <text x="200" y="42" className="text-xs fill-amber-700 font-bold">Working Loop</text>
           </svg>
         );
 
@@ -76,7 +106,6 @@ export const StitchDiagramVisualizer: React.FC<Props> = ({ stitch, terminology }
             </defs>
             <circle cx="140" cy="80" r="45" fill="url(#ringGrad)" stroke="#f59e0b" strokeWidth="6" strokeDasharray="6 3" />
             <circle cx="140" cy="80" r="10" fill="#f59e0b" opacity="0.3" />
-            {/* Center stitches along circumference */}
             {[0, 60, 120, 180, 240, 300].map((deg, i) => {
               const rad = (deg * Math.PI) / 180;
               const x = 140 + 45 * Math.cos(rad);
@@ -90,10 +119,51 @@ export const StitchDiagramVisualizer: React.FC<Props> = ({ stitch, terminology }
                 </g>
               );
             })}
-            {/* Tail string to pull */}
             <path d="M 140,125 Q 180,145 250,135" fill="none" stroke="#dc2626" strokeWidth="4" strokeDasharray="4 2" />
-            <text x="220" y="150" className="text-xs fill-rose-600 font-bold">Pull tail to close hole</text>
-            <text x="115" y="84" className="text-xs fill-amber-800 font-semibold">Magic Ring</text>
+            <text x="195" y="152" className="text-xs fill-rose-600 font-bold">Pull tail to close hole</text>
+            <text x="110" y="84" className="text-xs fill-amber-900 font-semibold">Magic Ring</text>
+          </svg>
+        );
+
+      case "bobble":
+      case "cluster":
+        return (
+          <svg viewBox="0 0 300 160" className="w-full h-40">
+            <path d="M 20,132 L 280,132" stroke="#94a3b8" strokeWidth="4" strokeLinecap="round" />
+            {/* Neighbor stitches */}
+            {[65, 225].map((x) => (
+              <g key={x} opacity={0.45}>
+                <line x1={x} y1={132} x2={x} y2={95} stroke="#64748b" strokeWidth="4" strokeLinecap="round" />
+                <line x1={x - 10} y1={113} x2={x + 10} y2={113} stroke="#64748b" strokeWidth="4" strokeLinecap="round" />
+              </g>
+            ))}
+            {/* Active 3D Bobble / Cluster */}
+            <g stroke="#b45309" strokeWidth="5" fill="none" strokeLinecap="round">
+              <path d="M 145,130 C 110,105 110,65 145,42" />
+              <path d="M 145,130 C 127,102 127,68 145,42" stroke="#d97706" />
+              <line x1="145" y1="130" x2="145" y2="42" stroke="#f59e0b" />
+              <path d="M 145,130 C 163,102 163,68 145,42" stroke="#d97706" />
+              <path d="M 145,130 C 180,105 180,65 145,42" />
+            </g>
+            <line x1="125" y1="42" x2="165" y2="42" stroke="#0f766e" strokeWidth="5.5" strokeLinecap="round" />
+            <text x="178" y="45" className="text-xs fill-teal-800 font-bold">Unified Top Closure</text>
+            <text x="184" y="92" className="text-xs fill-amber-800 font-medium">3-5 Partial Posts</text>
+            <text x="30" y="150" className="text-xs fill-slate-400">Anchored in single stitch</text>
+          </svg>
+        );
+
+      case "slip-stitch":
+        return (
+          <svg viewBox="0 0 300 160" className="w-full h-40">
+            <path d="M 25,115 L 275,115" stroke="#94a3b8" strokeWidth="4" strokeLinecap="round" />
+            {[60, 105, 150, 195, 240].map((x, idx) => (
+              <g key={x}>
+                <circle cx={x} cy={104} r={idx === 2 ? 9 : 6} fill={idx === 2 ? "#d97706" : "#64748b"} opacity={idx === 2 ? 1 : 0.45} />
+              </g>
+            ))}
+            <path d="M 130,82 Q 150,62 170,82" fill="none" stroke="#0f766e" strokeWidth="3.5" strokeLinecap="round" strokeDasharray="4 3" />
+            <text x="108" y="54" className="text-xs fill-teal-800 font-bold">Pull straight through both loops</text>
+            <text x="85" y="144" className="text-xs fill-slate-500 font-medium">Zero-height flat join (CYC filled dot)</text>
           </svg>
         );
 
@@ -104,37 +174,60 @@ export const StitchDiagramVisualizer: React.FC<Props> = ({ stitch, terminology }
       default:
         return (
           <svg viewBox="0 0 300 160" className="w-full h-40">
-            <defs>
-              <linearGradient id="stitchGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#3b82f6" />
-                <stop offset="100%" stopColor="#1d4ed8" />
-              </linearGradient>
-            </defs>
-            {/* Base row stitches */}
             <path d="M 20,130 L 280,130" stroke="#94a3b8" strokeWidth="4" strokeLinecap="round" />
-            {[50, 95, 140, 185, 230].map((x, idx) => (
-              <g key={idx} opacity={x === 140 ? 1 : 0.45}>
-                {/* Vertical post */}
-                <path
-                  d={`M ${x},130 L ${x},${stitch.svgDiagramType === "double" ? 50 : stitch.svgDiagramType === "treble" ? 35 : 75}`}
-                  stroke={x === 140 ? "#2563eb" : "#64748b"}
-                  strokeWidth={x === 140 ? 6 : 4}
-                  strokeLinecap="round"
-                />
-                {/* Top V loop */}
-                <path
-                  d={`M ${x - 12},${stitch.svgDiagramType === "double" ? 50 : stitch.svgDiagramType === "treble" ? 35 : 75} Q ${x},${(stitch.svgDiagramType === "double" ? 50 : stitch.svgDiagramType === "treble" ? 35 : 75) - 10} ${x + 12},${stitch.svgDiagramType === "double" ? 50 : stitch.svgDiagramType === "treble" ? 35 : 75}`}
-                  fill="none"
-                  stroke={x === 140 ? "#f59e0b" : "#94a3b8"}
-                  strokeWidth="5"
-                  strokeLinecap="round"
-                />
-              </g>
-            ))}
-            {/* Annotation for active stitch */}
-            <circle cx="140" cy="45" r="16" fill="none" stroke="#f59e0b" strokeWidth="2" strokeDasharray="3 3" />
-            <text x="160" y="48" className="text-xs fill-amber-700 font-bold">Top 'V' Crown (Front + Back Loops)</text>
-            <text x="160" y="90" className="text-xs fill-blue-700 font-medium">Stitch Post Body ({stitch.heightRatio})</text>
+            {[50, 95, 140, 185, 230].map((x, idx) => {
+              const topY =
+                stitch.svgDiagramType === "treble"
+                  ? 34
+                  : stitch.svgDiagramType === "double"
+                  ? 48
+                  : stitch.svgDiagramType === "half-double"
+                  ? 64
+                  : 82;
+              return (
+                <g key={idx} opacity={x === 140 ? 1 : 0.4}>
+                  <path
+                    d={`M ${x},130 L ${x},${topY}`}
+                    stroke={x === 140 ? "#0f766e" : "#64748b"}
+                    strokeWidth={x === 140 ? 6 : 4}
+                    strokeLinecap="round"
+                  />
+                  {/* Diagonal yarn-over slashes on tall posts */}
+                  {(stitch.svgDiagramType === "double" || stitch.svgDiagramType === "treble") && (
+                    <line
+                      x1={x - 10}
+                      y1={96}
+                      x2={x + 10}
+                      y2={84}
+                      stroke={x === 140 ? "#b45309" : "#64748b"}
+                      strokeWidth={3.5}
+                      strokeLinecap="round"
+                    />
+                  )}
+                  {stitch.svgDiagramType === "treble" && (
+                    <line
+                      x1={x - 10}
+                      y1={74}
+                      x2={x + 10}
+                      y2={62}
+                      stroke={x === 140 ? "#b45309" : "#64748b"}
+                      strokeWidth={3.5}
+                      strokeLinecap="round"
+                    />
+                  )}
+                  <path
+                    d={`M ${x - 12},${topY} Q ${x},${topY - 9} ${x + 12},${topY}`}
+                    fill="none"
+                    stroke={x === 140 ? "#d97706" : "#94a3b8"}
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                  />
+                </g>
+              );
+            })}
+            <circle cx="140" cy="45" r="16" fill="none" stroke="#d97706" strokeWidth="2" strokeDasharray="3 3" />
+            <text x="162" y="47" className="text-xs fill-amber-800 font-bold">Top 'V' Crown (Front + Back)</text>
+            <text x="162" y="92" className="text-xs fill-teal-800 font-medium">Post Body ({stitch.heightRatio})</text>
             <text x="30" y="148" className="text-xs fill-slate-400">Base row / foundation</text>
           </svg>
         );
@@ -143,35 +236,77 @@ export const StitchDiagramVisualizer: React.FC<Props> = ({ stitch, terminology }
 
   return (
     <div id={`visualizer-${stitch.id}`} className="bg-slate-50 border border-slate-200 rounded-2xl p-4 sm:p-5">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-900 font-bold text-sm">
-            {stitch.symbolCode}
+      <div className="flex items-center justify-between flex-wrap gap-3 mb-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-10 h-10 rounded-xl bg-white border border-amber-300 flex items-center justify-center shrink-0 shadow-2xs">
+            <CrochetSymbolIcon type={symbolType} size={26} color="#92400E" />
           </div>
           <div>
             <h4 className="font-bold text-slate-900 text-base flex items-center gap-2">
               {displayName}
-              <span className="text-xs font-mono px-2 py-0.5 bg-slate-200 text-slate-700 rounded-full">
-                {displayAbbr}
+              <span className="text-xs font-mono font-bold text-slate-600">
+                ({displayAbbr})
               </span>
             </h4>
-            <p className="text-xs text-slate-500">Height: {stitch.heightRatio} • Turning: {stitch.turningChain}</p>
+            <p className="text-xs text-slate-500">
+              Height: {stitch.heightRatio} · Turning: {stitch.turningChain}
+            </p>
           </div>
         </div>
 
-        <button
-          onClick={() => setShowAnatomyInfo(!showAnatomyInfo)}
-          className="flex items-center gap-1 text-xs text-slate-600 hover:text-amber-700 bg-white border border-slate-200 rounded-lg px-2.5 py-1 transition-colors"
-        >
-          <Info className="w-3.5 h-3.5" />
-          <span>{showAnatomyInfo ? "Hide Anatomy" : "Stitch Anatomy"}</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          {/* Diagram mode switcher */}
+          <div className="inline-flex bg-white border border-slate-200 rounded-lg p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setDiagramMode("anatomy")}
+              className={`px-2.5 py-1 rounded-md font-semibold transition-colors whitespace-nowrap ${
+                diagramMode === "anatomy"
+                  ? "bg-amber-600 text-white"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Anatomy
+            </button>
+            <button
+              type="button"
+              onClick={() => setDiagramMode("swatch")}
+              className={`px-2.5 py-1 rounded-md font-semibold transition-colors inline-flex items-center gap-1 whitespace-nowrap ${
+                diagramMode === "swatch"
+                  ? "bg-amber-600 text-white"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Grid2X2 className="w-3 h-3" />
+              <span>Symbol Chart</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowAnatomyInfo(!showAnatomyInfo)}
+            className="flex items-center gap-1 text-xs text-slate-600 hover:text-amber-700 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 transition-colors whitespace-nowrap"
+          >
+            <Info className="w-3.5 h-3.5" />
+            <span>{showAnatomyInfo ? "Hide Loops" : "Loops"}</span>
+          </button>
+        </div>
       </div>
 
-      {/* SVG Diagram Canvas */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-2 shadow-xs mb-4">
-        {renderStitchDiagram()}
-      </div>
+      {/* SVG Diagram Canvas OR Live Symbol Chart Swatch */}
+      {diagramMode === "anatomy" ? (
+        <div className="bg-[#FDFBF7] rounded-xl border border-slate-200/80 p-2 shadow-xs mb-4">
+          {renderStitchDiagram()}
+        </div>
+      ) : (
+        <div className="mb-4">
+          <CrochetSymbolChart
+            chart={miniSwatchChart}
+            terminology={terminology}
+            compact
+          />
+        </div>
+      )}
 
       {/* Anatomy Guide Accordion */}
       {showAnatomyInfo && (
